@@ -10,14 +10,16 @@ services:
     build: .
     env_file: .env
     command: npm run worker
+    # crie o arquivo antes (touch ml-session.json), senão o docker cria uma PASTA com esse nome
     volumes: ["./ml-session.json:/app/ml-session.json"]
     restart: unless-stopped
     depends_on: [evolution]
 
   evolution:
-    image: atendai/evolution-api:v2.2.3
+    image: evoapicloud/evolution-api:v2.3.8
     env_file: .env.evolution
-    ports: ["8080:8080"]
+    # só acessível de dentro da VPS; para abrir o /manager use um túnel SSH (ver README)
+    ports: ["127.0.0.1:8080:8080"]
     volumes: ["evolution_instances:/evolution/instances"]
     restart: unless-stopped
     depends_on: [evolution-db, evolution-redis]
@@ -32,4 +34,15 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
 
-volumes: { evolution_instances: {}, evolution_db: {} }
+  # HTTPS automático (opcional, precisa de domínio apontando para a VPS):
+  #   DOMAIN=achadinhos.seudominio.com.br docker compose --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy_data:/data"]
+    restart: unless-stopped
+    depends_on: [app]
+
+volumes: { evolution_instances: {}, evolution_db: {}, caddy_data: {} }

@@ -12,26 +12,35 @@ a cada 1 min   →  envio com intervalo aleatório e horário (08h–22h) → Wh
 ```
 O painel (`/`) mostra os envios, os cliques e os golpes barrados, e tem o botão **Pausar tudo**.
 
-## Colocar no ar (≈ 30 min)
+## Colocar no ar
 
-**1. Supabase:** crie um projeto e rode `supabase/migrations/0001_schema.sql` e depois `0002_automacao.sql` no SQL Editor.
+**1. Supabase:** crie um projeto e rode, no SQL Editor e nesta ordem, `supabase/migrations/0001_schema.sql`, `0002_automacao.sql` e `0003_config_amazon_rls.sql`.
 
-**2. VPS** (Ubuntu, 2 GB de RAM ou mais: Hostinger, Contabo, Hetzner...)
+**2. Testes no seu computador**
+```powershell
+npm i
+npx playwright install chromium
+npm test              # antigolpe e parsers
+npm run ml:login      # faça login no ML na janela e aperte ENTER
+npm run test:ml       # 5 ofertas reais com score e link de afiliado
+npm run test:shopee   # quando tiver SHOPEE_APP_ID e SHOPEE_SECRET no .env
+```
+
+**3. VPS** (Ubuntu, 2 GB de RAM ou mais)
 ```bash
 curl -fsSL https://get.docker.com | sh
 git clone https://github.com/Freeitasfael/achadinhos && cd achadinhos
-cp .env.example .env && cp .env.evolution.example .env.evolution   # preencha
-touch ml-session.json
+cp .env.example .env && cp .env.evolution.example .env.evolution   # preencha os dois
+touch ml-session.json        # depois substitua pelo arquivo gerado no seu computador
 docker compose up -d --build
 ```
+Com domínio apontando para a VPS, para ter HTTPS: `DOMAIN=achadinhos.seudominio.com.br docker compose --profile https up -d`.
 
-**3. WhatsApp:** abra `http://SEU_IP:8080/manager`, crie a instância `achadinhos` e leia o QR com o **chip dedicado**.
+**4. WhatsApp:** a Evolution só escuta dentro da VPS. No seu computador, abra um túnel com `ssh -L 8080:localhost:8080 root@SEU_IP` e acesse `http://localhost:8080/manager` (a chave é o `AUTHENTICATION_API_KEY`). Crie a instância `achadinhos` e leia o QR com o **chip dedicado**.
 
-**4. Mercado Livre:** no seu computador, rode `npm i && npx playwright install chromium && npm run ml:login`, faça login e copie o `ml-session.json` para a pasta da VPS. Depois rode `docker compose restart worker`.
+**5. Mercado Livre:** copie o `ml-session.json` do seu computador para a pasta da VPS (`scp ml-session.json root@SEU_IP:~/achadinhos/`) e rode `docker compose restart worker`.
 
-**5. Shopee:** quando a Open API for liberada, coloque `SHOPEE_APP_ID` e `SHOPEE_SECRET` no `.env` e rode `docker compose restart worker`.
-
-**6. Painel:** abra `http://SEU_IP:3000`, vá em **Grupos e filas → Puxar grupos do WhatsApp** e associe cada grupo a uma fila.
+**6. Painel:** abra `http://SEU_IP:3000`. Em **Grupos e filas → Puxar grupos do WhatsApp**, deixe só o grupo de teste numa fila. Em **Configurações** ajuste score, nichos, horários e intervalos. Em **Amazon** cole links (precisa de `AMAZON_TAG` no .env).
 
 ## Segurança do número
 - Use um chip só para isso, aquecido por alguns dias antes.
