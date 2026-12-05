@@ -6,7 +6,8 @@ export function middleware(req: NextRequest) {
   const pass = process.env.PANEL_PASSWORD;
   if (!pass) return NextResponse.next();
   const auth = req.headers.get("authorization")?.split(" ")[1];
-  if (auth && atob(auth).split(":")[1] === pass) return NextResponse.next();
+  const given = auth ? atob(auth).split(":").slice(1).join(":") : null; // senha pode ter ":"
+  if (given === pass) return NextResponse.next();
   return new NextResponse("Acesso restrito", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Achadinhos"' } });
 }
 export const config = { matcher: ["/((?!_next|favicon.ico).*)"] };
