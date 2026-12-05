@@ -63,6 +63,15 @@ export function mlId(href: string): string | undefined {
   return href.match(/\/p\/(MLB\d+)/)?.[1] ?? href.match(/MLB-?(\d+)/)?.[0].replace("-", "");
 }
 
+/** Só páginas de produto do ML (descarta anúncio patrocinado e links de rastreio) */
+export function isProductUrl(href: string): boolean {
+  try {
+    const u = new URL(href);
+    return (u.hostname === "www.mercadolivre.com.br" || u.hostname === "produto.mercadolivre.com.br") &&
+      !/mclics|\/clicks\//.test(u.pathname) && (/\/p\/MLB\d+/.test(u.pathname) || /MLB-?\d+/.test(u.pathname));
+  } catch { return false; }
+}
+
 /** URL limpa do produto (sem rastreio), mantendo o filtro do deal para não perder o preço da oferta */
 export function cleanMlUrl(href: string): string {
   const u = new URL(href);
@@ -103,7 +112,8 @@ export async function collectMercadoLivre(limit = 8): Promise<RawOffer[]> {
 
     const seen = new Set<string>();
     const picked = cards.filter((c) => {
-      const id = c.href && mlId(c.href);
+      if (!isProductUrl(c.href)) return false; // anúncios patrocinados usam link de rastreio (click1…/mclics)
+      const id = mlId(c.href);
       if (!id || seen.has(id) || !c.title || !c.priceLabel) return false;
       seen.add(id); return true;
     }).slice(0, limit);
@@ -162,7 +172,7 @@ async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
 }
 
 /** Link de afiliado gerado pelo ML (formato "Link curto" do gerador): https://meli.la/XXXXXXX */
-export const ML_AFFILIATE_RE = /^https:\/\/meli\.la\/[A-Za-z0-9]+$/;
+export const ML_AFFILIATE_RE = /^https:\/\/meli\.la\/[A-Za-z0-9_-]+$/;
 
 /**
  * Gera links de afiliado em lote pelo gerador oficial (/afiliados/linkbuilder).
@@ -199,9 +209,16 @@ export async function mlAffiliateLinks(urls: string[]): Promise<Record<string, s
       null, { timeout: 20000 },
     );
     const lines = (await output.inputValue()).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    if (lines.length !== urls.length || !lines.every((l) => ML_AFFILIATE_RE.test(l))) {
-      throw new Error(`gerador devolveu ${lines.length} links para ${urls.length} URLs; nada foi usado`);
+    // contagem diferente = não dá para saber qual link é de qual produto → não usa nenhum
+    if (lines.length !== urls.length) {
+      throw new Error(`gerador devolveu ${lines.length} linhas para ${urls.length} URLs; nada foi usado`);
     }
-    return Object.fromEntries(urls.map((u, i) => [u, lines[i]]));
+    // mesma contagem: linha i ↔ URL i. Usa só as linhas que são link de afiliado válido.
+    const out: Record<string, string> = {};
+    urls.forEach((u, i) => {
+      if (ML_AFFILIATE_RE.test(lines[i])) out[u] = lines[i];
+      else console.warn(`ML: linha ${i + 1} do gerador não é link de afiliado: "${lines[i].slice(0, 160)}" (url: ${u})`);
+    });
+    return out;
   });
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { amazonAffiliateUrl, parseAsin, parseBRL, resolveAsin } from "../worker/collectors/amazon";
-import { cleanMlUrl, mlId, parseReais, parseSold } from "../worker/collectors/mercadolivre";
+import { cleanMlUrl, isProductUrl, mlId, parseReais, parseSold } from "../worker/collectors/mercadolivre";
 import { nicheFor, nicheText, parseNicheText } from "./settings";
 import { domainOk } from "./trust";
 
@@ -45,6 +45,9 @@ describe("mercado livre", () => {
     expect(mlId(href)).toBe("MLB55034955");
     expect(cleanMlUrl(href)).toBe("https://www.mercadolivre.com.br/celular-samsung-a07/p/MLB55034955?pdp_filters=deal%3AMLB1599405-1");
     expect(mlId("https://produto.mercadolivre.com.br/MLB-123456-fone-_JM")).toBe("MLB123456");
+    expect(isProductUrl(href)).toBe(true);
+    expect(isProductUrl("https://produto.mercadolivre.com.br/MLB-123456-fone-_JM")).toBe(true);
+    expect(isProductUrl("https://click1.mercadolivre.com.br/mclics/clicks/external/MLB/count?a=MLB123456")).toBe(false);
   });
 });
 
