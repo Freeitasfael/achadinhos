@@ -1,0 +1,10 @@
+import "./globals.css";
+export const metadata = { title: "Achadinhos" };
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="pt-BR"><body>
+      <nav><b>⚡ Achadinhos</b><a href="/">Painel</a><a href="/ofertas">Ofertas</a><a href="/grupos">Grupos e filas</a></nav>
+      <main>{children}</main>
+    </body></html>
+  );
+}

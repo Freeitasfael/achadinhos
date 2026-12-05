@@ -1,0 +1,35 @@
+# Sobe tudo na VPS: painel, robôs e WhatsApp (Evolution API)
+services:
+  app:
+    build: .
+    env_file: .env
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+  worker:
+    build: .
+    env_file: .env
+    command: npm run worker
+    volumes: ["./ml-session.json:/app/ml-session.json"]
+    restart: unless-stopped
+    depends_on: [evolution]
+
+  evolution:
+    image: atendai/evolution-api:v2.2.3
+    env_file: .env.evolution
+    ports: ["8080:8080"]
+    volumes: ["evolution_instances:/evolution/instances"]
+    restart: unless-stopped
+    depends_on: [evolution-db, evolution-redis]
+
+  evolution-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: evolution, POSTGRES_PASSWORD: evolution, POSTGRES_DB: evolution }
+    volumes: ["evolution_db:/var/lib/postgresql/data"]
+    restart: unless-stopped
+
+  evolution-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes: { evolution_instances: {}, evolution_db: {} }
