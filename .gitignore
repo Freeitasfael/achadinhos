@@ -5,3 +5,4 @@ node_modules
 .next
 ml-session.json
 *.tsbuildinfo
+.ml-profile
