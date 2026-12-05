@@ -4,7 +4,7 @@ import { enqueue, ingest, type Ingested } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
 import { sendTelegram, sendWhatsApp } from "../lib/senders";
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
-import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled } from "./collectors/mercadolivre";
+import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled, prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
@@ -133,5 +133,6 @@ every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
 every("*/2 * * * *", "amazon", processManualLinks);
 
+if (prepareMlSession()) log("sessão do ML copiada do Secret File");
 log(`worker no ar — shopee:${shopeeEnabled()} ml:${mlEnabled()} amazon:${amazonEnabled()}`);
 collect().catch((e) => log("primeira coleta", e));

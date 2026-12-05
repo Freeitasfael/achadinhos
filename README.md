@@ -12,7 +12,17 @@ a cada 1 min   →  envio com intervalo aleatório e horário (08h–22h) → Wh
 ```
 O painel (`/`) mostra os envios, os cliques e os golpes barrados, e tem o botão **Pausar tudo**.
 
-## Colocar no ar
+## Colocar no ar no Render (sem VPS)
+
+O `render.yaml` cria 3 serviços na região Virginia: **achadinhos-evolution** (WhatsApp, Starter), **achadinhos-worker** (robôs, Starter) e **achadinhos-painel** (Free). Custo mínimo ≈ US$ 14/mês. A sessão do WhatsApp fica no Supabase (schema `evolution_api`), então não precisa de disco.
+
+1. Gere o `.env.render` no seu PC (já tem os valores do Supabase e a senha do painel).
+2. Render → **New → Blueprint** → repositório `Freeitasfael/achadinhos`. Cole os valores pedidos a partir do `.env.render` e confirme.
+3. No serviço **achadinhos-worker** → *Environment* → **Secret Files** → `ml-session.json` com o conteúdo do arquivo gerado pelo `npm run ml:login`.
+4. Abra `https://achadinhos-evolution.onrender.com/manager`, entre com o `AUTHENTICATION_API_KEY` (aba *Environment* do serviço), crie a instância `achadinhos` e leia o QR com o **chip dedicado**.
+5. Painel: `https://achadinhos-painel.onrender.com` → **Grupos e filas** → puxe os grupos e deixe **só o grupo de teste** numa fila.
+
+## Colocar no ar numa VPS
 
 **1. Supabase:** crie um projeto e rode, no SQL Editor e nesta ordem, `supabase/migrations/0001_schema.sql`, `0002_automacao.sql` e `0003_config_amazon_rls.sql`.
 

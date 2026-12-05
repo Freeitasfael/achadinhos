@@ -12,6 +12,20 @@ import type { RawOffer } from "../../lib/db";
  */
 
 const STATE = () => process.env.ML_STORAGE_STATE || "./ml-session.json";
+
+/**
+ * Render: a sessão vem como Secret File (/etc/secrets/ml-session.json), que é só leitura.
+ * Copia para STATE() no início, onde o robô pode renovar os cookies.
+ */
+export function prepareMlSession(source = process.env.ML_SESSION_SECRET_FILE || "/etc/secrets/ml-session.json") {
+  try {
+    if (!fs.existsSync(source) || fs.statSync(source).size < 10) return false;
+    const target = STATE();
+    if (fs.existsSync(target) && fs.statSync(target).size > 10 && fs.statSync(target).mtimeMs >= fs.statSync(source).mtimeMs) return false;
+    fs.copyFileSync(source, target);
+    return true;
+  } catch { return false; }
+}
 /** sessão existe e não está vazia (o docker cria arquivo vazio com `touch`) */
 export const mlEnabled = () => {
   try { const s = fs.statSync(STATE()); return s.isFile() && s.size > 10; } catch { return false; }

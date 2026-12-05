@@ -1,7 +1,13 @@
 /** Envio para WhatsApp (Evolution API) e Telegram (bot oficial) */
 
+/** No Render o endereço interno vem como "host:porta", sem http:// */
+export function evolutionBase(raw = process.env.EVOLUTION_URL || ""): string {
+  const u = raw.trim().replace(/\/+$/, "");
+  return /^https?:\/\//.test(u) ? u : `http://${u}`;
+}
+
 export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?: string) {
-  const base = process.env.EVOLUTION_URL!;
+  const base = evolutionBase();
   const inst = process.env.EVOLUTION_INSTANCE!;
   const headers = { "Content-Type": "application/json", apikey: process.env.EVOLUTION_API_KEY! };
   const res = imageUrl
@@ -17,7 +23,7 @@ export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?:
 
 export async function listWhatsAppGroups(): Promise<{ id: string; subject: string; size?: number }[]> {
   const res = await fetch(
-    `${process.env.EVOLUTION_URL}/group/fetchAllGroups/${process.env.EVOLUTION_INSTANCE}?getParticipants=false`,
+    `${evolutionBase()}/group/fetchAllGroups/${process.env.EVOLUTION_INSTANCE}?getParticipants=false`,
     { headers: { apikey: process.env.EVOLUTION_API_KEY! } }
   );
   if (!res.ok) throw new Error(`Evolution ${res.status}`);
