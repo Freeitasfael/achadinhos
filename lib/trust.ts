@@ -3,12 +3,16 @@ import type { RawOffer } from "./db";
 /**
  * Filtro antigolpe. Score 0..100 + motivos.
  * blocked=true descarta sem passar por fila, independente do score.
+ * Regras "teto" (cap) limitam o score máximo: nenhum bônus (ex.: loja oficial) consegue compensar.
  */
 const OFFICIAL_DOMAINS = [
   "shopee.com.br", "s.shopee.com.br", "shp.ee",
   "amazon.com.br", "amzn.to",
   "mercadolivre.com.br", "mercadolivre.com", "produto.mercadolivre.com.br",
 ];
+
+/** Score máximo de uma oferta com falso desconto (sempre abaixo de qualquer MIN_TRUST_SCORE razoável) */
+export const FAKE_DISCOUNT_CAP = 40;
 
 export interface TrustInput {
   offer: RawOffer;
@@ -19,30 +23,42 @@ export interface TrustInput {
 
 export interface TrustResult { score: number; blocked: boolean; reasons: string[] }
 
+/** minúsculas e sem acento: "Réplica" → "replica" */
+const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
 export function domainOk(url: string): boolean {
   try {
-    const h = new URL(url).hostname.toLowerCase();
+    const u = new URL(url);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
     return OFFICIAL_DOMAINS.some((d) => h === d || h.endsWith("." + d));
   } catch { return false; }
+}
+
+export function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
 export function scoreOffer({ offer, blockedTerms, sellerBlacklisted, priceHistory }: TrustInput): TrustResult {
   const reasons: string[] = [];
   let score = 50;
+  let cap = 100;
   let blocked = false;
-  const title = offer.title.toLowerCase();
+  const title = norm(offer.title);
+  const s = offer.seller;
 
   // Bloqueios duros
   if (sellerBlacklisted) { blocked = true; reasons.push("loja na blacklist"); }
-  const term = blockedTerms.find((t) => title.includes(t.toLowerCase()));
+  const term = blockedTerms.find((t) => t && title.includes(norm(t)));
   if (term) { blocked = true; reasons.push(`termo proibido: "${term}"`); }
   for (const u of [offer.url, offer.affiliateUrl].filter(Boolean) as string[]) {
-    if (!domainOk(u)) { blocked = true; reasons.push("link fora de domínio oficial"); }
+    if (!domainOk(u)) { blocked = true; reasons.push(`link fora de domínio oficial: ${u}`); break; }
   }
-  if (!offer.price || offer.price <= 0) { blocked = true; reasons.push("preço inválido"); }
+  if (!offer.price || !Number.isFinite(offer.price) || offer.price <= 0) { blocked = true; reasons.push("preço inválido"); }
 
   // Vendedor
-  const s = offer.seller;
   if (s.isOfficial) { score += 25; reasons.push("+ loja oficial"); }
   if (s.rating != null) {
     if (s.rating >= 4.8) { score += 15; reasons.push("+ loja nota ≥ 4.8"); }
@@ -62,21 +78,33 @@ export function scoreOffer({ offer, blockedTerms, sellerBlacklisted, priceHistor
   }
 
   // Desconto suspeito
-  if (offer.listPrice && offer.listPrice > offer.price) {
-    const off = 1 - offer.price / offer.listPrice;
-    if (off >= 0.8) { score -= 35; reasons.push(`- desconto suspeito (${Math.round(off * 100)}%)`); }
+  const claimsDiscount = !!offer.listPrice && offer.listPrice > offer.price;
+  if (claimsDiscount) {
+    const off = 1 - offer.price / offer.listPrice!;
+    if (off >= 0.8) {
+      // loja nova = poucas vendas, ou reputação desconhecida e não oficial
+      const newStore = !s.isOfficial && (s.sales == null || s.sales < 100);
+      if (newStore) { blocked = true; reasons.push(`desconto de ${Math.round(off * 100)}% com loja nova (padrão de golpe)`); }
+      else { score -= 35; reasons.push(`- desconto suspeito (${Math.round(off * 100)}%)`); }
+    }
   }
 
-  // Falso desconto: preço "promo" igual/maior que a mediana recente
+  // Histórico de preço
   if (priceHistory.length >= 3) {
-    const sorted = [...priceHistory].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
-    const min = sorted[0];
-    if (offer.price > median * 0.98) { score -= 15; reasons.push("- preço não está abaixo do normal"); }
-    if (offer.price <= min) { score += 10; reasons.push("+ menor preço registrado"); }
-    if (offer.price < median * 0.3) { score -= 30; reasons.push("- queda de preço anormal"); }
+    const med = median(priceHistory);
+    const min = Math.min(...priceHistory);
+    if (offer.price >= med * 0.98) {
+      if (claimsDiscount) {
+        // "De R$ X por R$ Y", mas Y é o preço de sempre → falso desconto. Teto, não só penalidade.
+        cap = Math.min(cap, FAKE_DISCOUNT_CAP);
+        reasons.push("- falso desconto: preço igual ao normal do histórico");
+      } else {
+        score -= 15; reasons.push("- preço não está abaixo do normal");
+      }
+    } else if (offer.price <= min) { score += 10; reasons.push("+ menor preço registrado"); }
+    if (offer.price < med * 0.3) { score -= 30; reasons.push("- queda de preço anormal"); }
   }
 
-  score = Math.max(0, Math.min(100, score));
+  score = Math.max(0, Math.min(cap, 100, score));
   return { score, blocked, reasons };
 }
