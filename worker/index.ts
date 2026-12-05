@@ -1,96 +1,41 @@
 import cron from "node-cron";
-import crypto from "node:crypto";
-import { db, type RawOffer } from "../lib/db";
-import { scoreOffer } from "../lib/trust";
-import { buildPost } from "../lib/copy";
+import { db } from "../lib/db";
+import { enqueue, ingest, type Ingested } from "../lib/pipeline";
+import { getSettings, nicheFor } from "../lib/settings";
 import { sendTelegram, sendWhatsApp } from "../lib/senders";
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
 import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled } from "./collectors/mercadolivre";
-
-const MIN_SCORE = Number(process.env.MIN_TRUST_SCORE || 70);
-const KEYWORDS = (process.env.KEYWORDS || "").split(",").map((s) => s.trim()).filter(Boolean);
-const REPOST_DAYS = 3;
+import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 const alert = (message: string, level = "warn") => db.from("alerts").insert({ message, level });
 
-async function paused() {
-  const { data } = await db.from("settings").select("paused").eq("id", 1).single();
-  return !!data?.paused;
-}
-
-/** Salva produto, histórico, pontua e (se passar) cria oferta aprovada */
-async function ingest(o: RawOffer) {
-  const { data: seller } = await db.from("sellers").upsert({
-    marketplace: o.marketplace, external_id: o.seller.externalId, name: o.seller.name,
-    rating: o.seller.rating, sales_count: o.seller.sales, is_official: !!o.seller.isOfficial,
-  }, { onConflict: "marketplace,external_id" }).select().single();
-
-  const { data: product } = await db.from("products").upsert({
-    marketplace: o.marketplace, external_id: o.externalId, seller_id: seller?.id, title: o.title,
-    image_url: o.imageUrl, original_url: o.url, affiliate_url: o.affiliateUrl, category: o.category,
-  }, { onConflict: "marketplace,external_id" }).select().single();
-  if (!product) return null;
-
-  const { data: hist } = await db.from("price_history").select("price")
-    .eq("product_id", product.id).order("captured_at", { ascending: false }).limit(30);
-  await db.from("price_history").insert({ product_id: product.id, price: o.price, list_price: o.listPrice });
-
-  const { data: terms } = await db.from("blocked_terms").select("term");
-  const trust = scoreOffer({
-    offer: o, blockedTerms: (terms || []).map((t) => t.term),
-    sellerBlacklisted: !!seller?.blacklisted, priceHistory: (hist || []).map((h) => Number(h.price)),
-  });
-
-  // não repetir produto postado recentemente
-  const recent = product.last_posted_at &&
-    Date.now() - new Date(product.last_posted_at).getTime() < REPOST_DAYS * 864e5;
-
-  const status = trust.blocked ? "blocked" : recent ? "rejected" : trust.score >= MIN_SCORE ? "approved" : "rejected";
-  const { data: offer } = await db.from("offers").insert({
-    product_id: product.id, price: o.price, list_price: o.listPrice,
-    trust_score: trust.score, trust_reasons: trust.reasons, status,
-  }).select().single();
-  return status === "approved" ? { offer, product, raw: o } : null;
-}
-
-async function shortLink(offerId: string, target: string) {
-  const code = crypto.randomBytes(4).toString("base64url");
-  await db.from("short_links").insert({ code, offer_id: offerId, target_url: target });
-  return process.env.PUBLIC_BASE_URL ? `${process.env.PUBLIC_BASE_URL}/r/${code}` : target;
-}
-
-async function enqueue(items: NonNullable<Awaited<ReturnType<typeof ingest>>>[]) {
-  const { data: queues } = await db.from("queues").select("*").eq("active", true);
-  for (const it of items) {
-    const link = await shortLink(it.offer!.id, it.raw.affiliateUrl!);
-    const text = await buildPost(it.raw, link);
-    await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer!.id);
-    const targets = (queues || []).filter((q) => !q.niche || q.niche === it.raw.category);
-    for (const q of targets) await db.from("queue_items").insert({ queue_id: q.id, offer_id: it.offer!.id });
-  }
-}
-
 /** Coleta: roda a cada 30 min */
 async function collect() {
-  if (await paused()) return;
-  const approved: NonNullable<Awaited<ReturnType<typeof ingest>>>[] = [];
+  const cfg = await getSettings();
+  if (cfg.paused) return;
+  const approved: Ingested[] = [];
 
   if (shopeeEnabled()) {
-    for (const kw of KEYWORDS) {
-      try {
-        for (const o of await collectShopee(kw, 15)) {
-          const r = await ingest(o); if (r) approved.push(r);
-        }
-      } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
+    for (const [niche, kws] of Object.entries(cfg.nicheKeywords)) {
+      for (const kw of kws) {
+        try {
+          for (const o of await collectShopee(kw, 15, niche)) {
+            const r = await ingest(o, cfg.minScore); if (r?.status === "approved") approved.push(r);
+          }
+        } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
+      }
     }
   }
 
   if (mlEnabled()) {
     try {
       const mlOffers = await collectMercadoLivre(8);
-      const passed = [];
-      for (const o of mlOffers) { const r = await ingest(o); if (r) passed.push(r); }
+      const passed: Ingested[] = [];
+      for (const o of mlOffers) {
+        o.category ??= nicheFor(o.title, cfg.nicheKeywords);
+        const r = await ingest(o, cfg.minScore); if (r?.status === "approved") passed.push(r);
+      }
       const links = await mlAffiliateLinks(passed.map((p) => p.raw.url));
       for (const p of passed) {
         const aff = links[p.raw.url];
@@ -107,13 +52,37 @@ async function collect() {
     }
   }
 
-  await enqueue(approved.filter((a) => a.raw.affiliateUrl));
+  await enqueue(approved);
   log(`coleta: ${approved.length} ofertas aprovadas`);
+}
+
+/** Links da Amazon colados no painel: 1 por vez, a cada 2 min */
+async function processManualLinks() {
+  const { data: item } = await db.from("manual_links").select("*")
+    .eq("status", "pending").order("created_at").limit(1).maybeSingle();
+  if (!item) return;
+  const done = (fields: Record<string, unknown>) =>
+    db.from("manual_links").update({ ...fields, processed_at: new Date().toISOString() }).eq("id", item.id);
+  try {
+    if (!amazonEnabled()) throw new Error("AMAZON_TAG não configurada no .env");
+    const cfg = await getSettings();
+    const o = await collectAmazon(item.url, item.niche || undefined);
+    o.category ??= nicheFor(o.title, cfg.nicheKeywords);
+    const r = await ingest(o, cfg.minScore);
+    if (!r) throw new Error("falha ao salvar no banco");
+    await enqueue([r]);
+    await done({ status: "done", offer_id: r.offer.id, error: null });
+    log(`amazon: ${o.title} → ${r.status} (${r.trust.score})`);
+  } catch (e) {
+    // captcha: deixa pendente para tentar de novo depois
+    if (e instanceof AmazonBlockedError) { log("amazon", e.message); return; }
+    await done({ status: "error", error: (e as Error).message });
+  }
 }
 
 /** Envio: roda a cada minuto, respeita intervalo aleatório e horário de cada fila */
 async function dispatch() {
-  if (await paused()) return;
+  if ((await getSettings()).paused) return;
   const now = new Date();
   const hhmm = now.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour12: false }).slice(0, 5);
   const { data: queues } = await db.from("queues").select("*, queue_groups(group_id, groups(*))")
@@ -149,15 +118,18 @@ async function dispatch() {
   }
 }
 
-let collecting = false, dispatching = false;
-cron.schedule("*/30 * * * *", async () => {
-  if (collecting) return; collecting = true;
-  try { await collect(); } finally { collecting = false; }
-});
-cron.schedule("* * * * *", async () => {
-  if (dispatching) return; dispatching = true;
-  try { await dispatch(); } catch (e) { log("dispatch", e); } finally { dispatching = false; }
-});
+/** Roda uma tarefa sem sobrepor a execução anterior */
+function every(expr: string, name: string, fn: () => Promise<void>) {
+  let running = false;
+  cron.schedule(expr, async () => {
+    if (running) return; running = true;
+    try { await fn(); } catch (e) { log(name, e); } finally { running = false; }
+  });
+}
 
-log(`worker no ar — shopee:${shopeeEnabled()} ml:${mlEnabled()}`);
+every("*/30 * * * *", "collect", collect);
+every("* * * * *", "dispatch", dispatch);
+every("*/2 * * * *", "amazon", processManualLinks);
+
+log(`worker no ar — shopee:${shopeeEnabled()} ml:${mlEnabled()} amazon:${amazonEnabled()}`);
 collect().catch((e) => log("primeira coleta", e));

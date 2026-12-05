@@ -1,0 +1,72 @@
+import crypto from "node:crypto";
+import { db, type RawOffer } from "./db";
+import { scoreOffer, type TrustResult } from "./trust";
+import { buildPost } from "./copy";
+
+/** Fluxo comum a todos os marketplaces: salvar → antigolpe → link curto → texto → filas */
+
+const REPOST_DAYS = 3;
+
+export interface Ingested {
+  offer: { id: string };
+  product: { id: string };
+  raw: RawOffer;
+  status: string;
+  trust: TrustResult;
+}
+
+/** Salva produto e histórico, pontua e grava a oferta. Devolve sempre o resultado (aprovada ou não). */
+export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | null> {
+  const { data: seller } = await db.from("sellers").upsert({
+    marketplace: o.marketplace, external_id: o.seller.externalId, name: o.seller.name,
+    rating: o.seller.rating, sales_count: o.seller.sales, is_official: !!o.seller.isOfficial,
+  }, { onConflict: "marketplace,external_id" }).select().single();
+
+  const { data: product } = await db.from("products").upsert({
+    marketplace: o.marketplace, external_id: o.externalId, seller_id: seller?.id, title: o.title,
+    image_url: o.imageUrl, original_url: o.url, affiliate_url: o.affiliateUrl, category: o.category,
+  }, { onConflict: "marketplace,external_id" }).select().single();
+  if (!product) return null;
+
+  const { data: hist } = await db.from("price_history").select("price")
+    .eq("product_id", product.id).order("captured_at", { ascending: false }).limit(30);
+  await db.from("price_history").insert({ product_id: product.id, price: o.price, list_price: o.listPrice });
+
+  const { data: terms } = await db.from("blocked_terms").select("term");
+  const trust = scoreOffer({
+    offer: o, blockedTerms: (terms || []).map((t) => t.term),
+    sellerBlacklisted: !!seller?.blacklisted, priceHistory: (hist || []).map((h) => Number(h.price)),
+  });
+
+  // não repetir produto postado recentemente
+  const recent = product.last_posted_at &&
+    Date.now() - new Date(product.last_posted_at).getTime() < REPOST_DAYS * 864e5;
+  if (recent) trust.reasons.push(`já postado nos últimos ${REPOST_DAYS} dias`);
+
+  const status = trust.blocked ? "blocked" : recent ? "rejected" : trust.score >= minScore ? "approved" : "rejected";
+  const { data: offer } = await db.from("offers").insert({
+    product_id: product.id, price: o.price, list_price: o.listPrice,
+    trust_score: trust.score, trust_reasons: trust.reasons, status,
+  }).select().single();
+  if (!offer) return null;
+  return { offer, product, raw: o, status, trust };
+}
+
+export async function shortLink(offerId: string, target: string) {
+  const code = crypto.randomBytes(4).toString("base64url");
+  await db.from("short_links").insert({ code, offer_id: offerId, target_url: target });
+  return process.env.PUBLIC_BASE_URL ? `${process.env.PUBLIC_BASE_URL.replace(/\/$/, "")}/r/${code}` : target;
+}
+
+/** Gera texto e coloca nas filas do nicho (fila sem nicho recebe tudo) */
+export async function enqueue(items: Ingested[]) {
+  const { data: queues } = await db.from("queues").select("*").eq("active", true);
+  for (const it of items) {
+    if (it.status !== "approved" || !it.raw.affiliateUrl) continue;
+    const link = await shortLink(it.offer.id, it.raw.affiliateUrl);
+    const text = await buildPost(it.raw, link);
+    await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer.id);
+    const targets = (queues || []).filter((q) => !q.niche || q.niche === it.raw.category);
+    for (const q of targets) await db.from("queue_items").insert({ queue_id: q.id, offer_id: it.offer.id });
+  }
+}
