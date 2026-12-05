@@ -6,10 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start -p 3000",
-    "worker": "tsx worker/index.ts",
-    "ml:login": "tsx worker/ml-login.ts",
+    "worker": "node --env-file-if-exists=.env --import tsx worker/index.ts",
+    "ml:login": "node --env-file-if-exists=.env --import tsx worker/ml-login.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:ml": "node --env-file-if-exists=.env --import tsx scripts/test-ml.ts",
+    "test:shopee": "node --env-file-if-exists=.env --import tsx scripts/test-shopee.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

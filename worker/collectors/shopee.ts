@@ -1,24 +1,51 @@
 import crypto from "node:crypto";
 import type { RawOffer } from "../../lib/db";
 
-const ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql";
+/**
+ * Shopee Affiliate Open API (GraphQL).
+ * Assinatura: SHA256(AppId + Timestamp + Payload + Secret), hex minúsculo; Timestamp em segundos.
+ * Header:     Authorization: SHA256 Credential={AppId}, Timestamp={ts}, Signature={hash}
+ * Payload = o body JSON exatamente como é enviado.
+ */
+export const SHOPEE_ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql";
 
-async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+export function shopeeSignature(appId: string, ts: number, payload: string, secret: string): string {
+  return crypto.createHash("sha256").update(`${appId}${ts}${payload}${secret}`).digest("hex");
+}
+
+export function shopeeAuthHeader(appId: string, ts: number, payload: string, secret: string): string {
+  return `SHA256 Credential=${appId}, Timestamp=${ts}, Signature=${shopeeSignature(appId, ts, payload, secret)}`;
+}
+
+export class ShopeeError extends Error {
+  constructor(message: string, public code?: number) { super(message); }
+}
+
+const ERRORS: Record<number, string> = {
+  10000: "erro interno da Shopee",
+  10010: "erro de sintaxe na query",
+  10020: "assinatura/credencial inválida (confira APP_ID, SECRET e o relógio do servidor)",
+  10030: "limite de requisições atingido",
+  10035: "sua conta ainda não tem acesso à Open API",
+  11001: "parâmetro inválido",
+};
+
+async function gql<T>(query: string): Promise<T> {
   const appId = process.env.SHOPEE_APP_ID!;
   const secret = process.env.SHOPEE_SECRET!;
-  const payload = JSON.stringify({ query, variables });
+  const payload = JSON.stringify({ query });
   const ts = Math.floor(Date.now() / 1000);
-  const signature = crypto.createHash("sha256").update(`${appId}${ts}${payload}${secret}`).digest("hex");
-  const res = await fetch(ENDPOINT, {
+  const res = await fetch(SHOPEE_ENDPOINT, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `SHA256 Credential=${appId}, Timestamp=${ts}, Signature=${signature}`,
-    },
+    headers: { "Content-Type": "application/json", Authorization: shopeeAuthHeader(appId, ts, payload, secret) },
     body: payload,
   });
-  const json = await res.json();
-  if (json.errors) throw new Error("Shopee: " + JSON.stringify(json.errors));
+  const json = await res.json().catch(() => ({ errors: [{ message: `HTTP ${res.status}` }] }));
+  if (json.errors?.length) {
+    const e = json.errors[0];
+    const code: number | undefined = e.extensions?.code;
+    throw new ShopeeError(`Shopee ${code ?? ""} ${code && ERRORS[code] ? ERRORS[code] : e.message}`.trim(), code);
+  }
   return json.data as T;
 }
 
@@ -26,20 +53,28 @@ export const shopeeEnabled = () => !!(process.env.SHOPEE_APP_ID && process.env.S
 
 interface Node {
   itemId: number; productName: string; imageUrl: string; productLink: string; offerLink: string;
-  priceMin: string; priceMax: string; priceDiscountRate: number; ratingStar: string; sales: number;
-  shopId: number; shopName: string; shopType: number[];
+  priceMin: string; priceMax: string; priceDiscountRate: number | string; ratingStar: string; sales: number;
+  shopId: number; shopName: string; shopType: number[] | null; commissionRate: string;
 }
 
-export async function collectShopee(keyword: string, limit = 20): Promise<RawOffer[]> {
+/** priceDiscountRate não é documentado: aceita 50 (percentual) ou 0.5 (fração) */
+export function discountFraction(rate: number | string | null | undefined): number {
+  const r = Number(rate) || 0;
+  if (r <= 0) return 0;
+  return r <= 1 ? r : r / 100;
+}
+
+/** sortType do productOfferV2: 1 relevância, 2 mais vendidos, 3 maior preço, 4 menor preço, 5 comissão */
+export async function collectShopee(keyword: string, limit = 15, niche?: string): Promise<RawOffer[]> {
   const data = await gql<{ productOfferV2: { nodes: Node[] } }>(
-    `query($kw:String,$limit:Int){ productOfferV2(keyword:$kw, sortType:2, page:1, limit:$limit){
-      nodes{ itemId productName imageUrl productLink offerLink priceMin priceMax priceDiscountRate
-             ratingStar sales shopId shopName shopType } } }`,
-    { kw: keyword, limit }
+    `{ productOfferV2(keyword: ${JSON.stringify(keyword)}, sortType: 2, page: 1, limit: ${Math.min(50, Math.max(1, limit))}) {
+      nodes { itemId productName imageUrl productLink offerLink priceMin priceMax priceDiscountRate
+              ratingStar sales shopId shopName shopType commissionRate }
+      pageInfo { page limit hasNextPage } } }`
   );
   return data.productOfferV2.nodes.map((n) => {
     const price = Number(n.priceMin);
-    const rate = n.priceDiscountRate || 0;
+    const off = discountFraction(n.priceDiscountRate);
     return {
       marketplace: "shopee",
       externalId: String(n.itemId),
@@ -48,13 +83,13 @@ export async function collectShopee(keyword: string, limit = 20): Promise<RawOff
       url: n.productLink,
       affiliateUrl: n.offerLink, // já vem com seu ID de afiliado
       price,
-      listPrice: rate > 0 ? +(price / (1 - rate / 100)).toFixed(2) : undefined,
-      category: keyword,
+      listPrice: off > 0 && off < 1 ? +(price / (1 - off)).toFixed(2) : undefined,
+      category: niche,
       seller: {
         externalId: String(n.shopId),
         name: n.shopName,
-        // shopType: 1 = Shopee Mall (oficial), 2 = Preferred, 4 = Preferred+
-        isOfficial: n.shopType?.includes(1),
+        // shopType: 1 = Shopee Mall (oficial), 2 = Indicado (Star), 4 = Indicado+ (Star+)
+        isOfficial: !!n.shopType?.includes(1),
         rating: n.shopType?.some((t) => t === 2 || t === 4) ? 4.8 : undefined,
       },
       productRating: Number(n.ratingStar) || undefined,
