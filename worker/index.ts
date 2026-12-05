@@ -90,6 +90,8 @@ async function dispatch() {
 
   for (const q of queues || []) {
     if (hhmm < q.active_from.slice(0, 5) || hhmm > q.active_to.slice(0, 5)) continue;
+    // fila sem grupo ativo não consome oferta (senão marcaria como enviada sem enviar)
+    if (!q.queue_groups?.some((qg: { groups?: { active?: boolean } }) => qg.groups?.active)) continue;
     const { data: item } = await db.from("queue_items").select("*, offers(*, products(*))")
       .eq("queue_id", q.id).order("created_at").limit(1).maybeSingle();
     if (!item) continue;
