@@ -8,7 +8,7 @@ import type { RawOffer } from "./db";
 const OFFICIAL_DOMAINS = [
   "shopee.com.br", "s.shopee.com.br", "shp.ee",
   "amazon.com.br", "amzn.to",
-  "mercadolivre.com.br", "mercadolivre.com", "produto.mercadolivre.com.br",
+  "mercadolivre.com.br", "mercadolivre.com", "produto.mercadolivre.com.br", "meli.la",
 ];
 
 /** Score máximo de uma oferta com falso desconto (sempre abaixo de qualquer MIN_TRUST_SCORE razoável) */

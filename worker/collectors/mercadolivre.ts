@@ -5,14 +5,17 @@ import type { RawOffer } from "../../lib/db";
 /**
  * Mercado Livre não tem API pública de afiliado.
  * Este robô usa a SUA sessão logada (ml-session.json, gerada com `npm run ml:login`):
- *  1) lê a página de ofertas do dia
- *  2) abre cada produto para pegar reputação do vendedor
+ *  1) lê a página de ofertas do dia (cards "poly-card": título, preço, preço antigo, vendedor, nota, vendas)
+ *  2) para vendedor que não é loja oficial, tenta abrir o produto para ler a reputação (MercadoLíder)
  *  3) gera os links de afiliado no gerador oficial (etiqueta ML_TAG)
  * Ritmo baixo de propósito para não chamar atenção.
  */
 
 const STATE = () => process.env.ML_STORAGE_STATE || "./ml-session.json";
-export const mlEnabled = () => fs.existsSync(STATE());
+/** sessão existe e não está vazia (o docker cria arquivo vazio com `touch`) */
+export const mlEnabled = () => {
+  try { const s = fs.statSync(STATE()); return s.isFile() && s.size > 10; } catch { return false; }
+};
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const jitter = (min: number, max: number) => sleep(min + Math.random() * (max - min));
@@ -20,9 +23,17 @@ const jitter = (min: number, max: number) => sleep(min + Math.random() * (max - 
 export class CaptchaError extends Error {}
 
 async function withContext<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
-  const browser = await chromium.launch({ headless: true });
+  // O ML bloqueia o "headless shell" padrão do Playwright ("Hubo un error accediendo a esta pagina").
+  // Chromium completo no headless novo, sem a flag de automação e com user-agent de Chrome normal passa.
+  const browser = await chromium.launch({
+    headless: true, channel: "chromium",
+    ignoreDefaultArgs: ["--enable-automation"], args: ["--disable-blink-features=AutomationControlled"],
+  });
   try {
-    const ctx = await browser.newContext({ storageState: STATE(), locale: "pt-BR" });
+    const probe = await browser.newPage();
+    const userAgent = (await probe.evaluate(() => navigator.userAgent)).replace("HeadlessChrome", "Chrome");
+    await probe.close();
+    const ctx = await browser.newContext({ userAgent, storageState: STATE(), locale: "pt-BR", viewport: { width: 1366, height: 900 } });
     const out = await fn(ctx);
     await ctx.storageState({ path: STATE() }); // renova cookies
     return out;
@@ -30,106 +41,167 @@ async function withContext<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<
 }
 
 function checkCaptcha(url: string) {
-  if (/captcha|web-risk|login\/identification/.test(url)) throw new CaptchaError("ML pediu captcha/login: " + url);
+  if (/captcha|web-risk|login\/identification|\/jms\/.*\/lgz\/login/.test(url)) throw new CaptchaError("ML pediu captcha/login: " + url);
 }
 
-const toNumber = (s?: string | null) => (s ? Number(s.replace(/[^\d,]/g, "").replace(",", ".")) : NaN);
+/** "719 reais com 10 centavos" → 719.1 ; "Antes: 1.049 reais" → 1049 */
+export function parseReais(label?: string | null): number | undefined {
+  const m = label?.match(/([\d.]+)\s*reais(?:\s*com\s*(\d+)\s*centavos?)?/i);
+  if (!m) return undefined;
+  return Number(m[1].replace(/\./g, "")) + (m[2] ? Number(m[2]) / 100 : 0);
+}
 
-export async function collectMercadoLivre(limit = 10): Promise<RawOffer[]> {
+/** "Mais de 100mil produtos vendidos" / "+500 vendidos" → 100000 / 500 */
+export function parseSold(text?: string | null): number | undefined {
+  const m = text?.match(/(\d+(?:[.,]\d+)?)\s*(mil)?\s*(?:produtos\s+)?vendid/i);
+  if (!m) return undefined;
+  return Math.round(Number(m[1].replace(",", ".")) * (m[2] ? 1000 : 1));
+}
+
+/** id do anúncio: /p/MLB55034955 (catálogo) ou MLB-123456 (anúncio) */
+export function mlId(href: string): string | undefined {
+  return href.match(/\/p\/(MLB\d+)/)?.[1] ?? href.match(/MLB-?(\d+)/)?.[0].replace("-", "");
+}
+
+/** URL limpa do produto (sem rastreio), mantendo o filtro do deal para não perder o preço da oferta */
+export function cleanMlUrl(href: string): string {
+  const u = new URL(href);
+  const deal = u.searchParams.get("pdp_filters");
+  return `${u.origin}${u.pathname}${deal ? `?pdp_filters=${encodeURIComponent(deal)}` : ""}`;
+}
+
+interface Card {
+  href: string; title: string; img?: string; seller?: string; official: boolean;
+  priceLabel?: string; prevLabel?: string; a11y: string;
+}
+
+export async function collectMercadoLivre(limit = 8): Promise<RawOffer[]> {
   return withContext(async (ctx) => {
     const page = await ctx.newPage();
     await page.goto("https://www.mercadolivre.com.br/ofertas", { waitUntil: "domcontentloaded" });
     checkCaptcha(page.url());
+    await page.waitForSelector(".poly-card", { timeout: 20000 }).catch(() => {});
     await jitter(2000, 4000);
 
-    const cards = await page.$$eval("a[href*='MLB']", (as) =>
-      as.map((a) => {
-        const card = a.closest("li, div[class*='card'], div[class*='item']") || a;
-        const text = (card as HTMLElement).innerText || "";
-        const prices = [...card.querySelectorAll(".andes-money-amount__fraction")].map((e) => e.textContent);
+    const cards: Card[] = await page.$$eval(".poly-card", (els) =>
+      els.map((card) => {
+        const a = card.querySelector<HTMLAnchorElement>("a.poly-component__title, h3 a, a[href*='MLB']");
+        const sellerEl = card.querySelector(".poly-component__seller");
         return {
-          href: (a as HTMLAnchorElement).href.split("#")[0],
-          title: card.querySelector("h2,h3,[class*='title']")?.textContent?.trim() || a.textContent?.trim() || "",
-          img: (card.querySelector("img") as HTMLImageElement | null)?.src,
-          prices,
-          official: /loja oficial/i.test(text),
+          href: a?.href || "",
+          title: a?.textContent?.trim() || "",
+          img: card.querySelector<HTMLImageElement>("img.poly-component__picture, img")?.src,
+          seller: sellerEl?.textContent?.replace(/^\s*Por\s+/i, "").trim() || undefined,
+          official: !!sellerEl?.querySelector("[aria-label*='oficial' i]") || /loja oficial/i.test(sellerEl?.textContent || ""),
+          priceLabel: card.querySelector(".poly-price__current .andes-money-amount")?.getAttribute("aria-label") || undefined,
+          prevLabel: card.querySelector(".andes-money-amount--previous")?.getAttribute("aria-label") || undefined,
+          a11y: [...card.querySelectorAll(".andes-visually-hidden, .poly-component__review-compacted")]
+            .map((e) => e.textContent || "").join(" "),
         };
       })
     );
 
     const seen = new Set<string>();
     const picked = cards.filter((c) => {
-      const id = c.href.match(/MLB-?\d+/)?.[0];
-      if (!id || seen.has(id) || !c.title || c.prices.length === 0) return false;
+      const id = c.href && mlId(c.href);
+      if (!id || seen.has(id) || !c.title || !c.priceLabel) return false;
       seen.add(id); return true;
     }).slice(0, limit);
 
     const offers: RawOffer[] = [];
     for (const c of picked) {
-      await jitter(3000, 7000);
-      const p = await ctx.newPage();
-      try {
-        await p.goto(c.href, { waitUntil: "domcontentloaded" });
-        checkCaptcha(p.url());
-        const info = await p.evaluate(() => {
-          const t = document.body.innerText;
-          const sales = t.match(/\+?([\d.]+)\s*mil?\s*vendas?/i);
-          const rating = document.querySelector("[class*='review'] [class*='rating-average'], .ui-pdp-review__rating")?.textContent;
-          const seller = document.querySelector("[class*='seller-info'] [class*='title'], .ui-pdp-seller__link-trigger")?.textContent;
-          return {
-            seller: seller?.trim(),
-            platinum: /MercadoLíder Platinum|MercadoLíder Gold/i.test(t),
-            reputationGood: /Ótimo atendimento|Entrega no prazo/i.test(t),
-            official: /Loja oficial/i.test(t),
-            productSales: sales ? Number(sales[1].replace(".", "")) * (/mil/i.test(sales[0]) ? 1000 : 1) : undefined,
-            productRating: rating ? Number(rating.replace(",", ".")) : undefined,
-          };
-        });
-        const id = c.href.match(/MLB-?\d+/)![0].replace("-", "");
-        const price = toNumber(c.prices[c.prices.length > 1 ? 1 : 0]);
-        const list = c.prices.length > 1 ? toNumber(c.prices[0]) : undefined;
-        offers.push({
-          marketplace: "mercadolivre",
-          externalId: id,
-          title: c.title,
-          imageUrl: c.img,
-          url: c.href,
-          price,
-          listPrice: list && list > price ? list : undefined,
-          seller: {
-            externalId: info.seller || "desconhecido",
-            name: info.seller,
-            isOfficial: c.official || info.official,
-            rating: info.platinum ? 4.9 : info.reputationGood ? 4.6 : undefined,
-            sales: info.platinum ? 10000 : undefined,
-          },
-          productRating: info.productRating,
-          productSales: info.productSales,
-        });
-      } finally { await p.close(); }
+      const price = parseReais(c.priceLabel)!;
+      const list = parseReais(c.prevLabel);
+      const rating = c.a11y.match(/Classifica\S*\s+([\d.,]+)\s+de\s+5/i)?.[1];
+      const offer: RawOffer = {
+        marketplace: "mercadolivre",
+        externalId: mlId(c.href)!,
+        title: c.title,
+        imageUrl: c.img,
+        url: cleanMlUrl(c.href),
+        price,
+        listPrice: list && list > price ? list : undefined,
+        seller: { externalId: c.seller || "desconhecido", name: c.seller, isOfficial: c.official },
+        productRating: rating ? Number(rating.replace(",", ".")) : undefined,
+        productSales: parseSold(c.a11y),
+      };
+      if (!c.official) await enrichSeller(ctx, offer);
+      offers.push(offer);
     }
     return offers;
   });
 }
 
-/** Gera links de afiliado em lote pelo gerador oficial */
+/** Lê a reputação do vendedor na página do produto. Se o ML bloquear, segue sem (o score fica mais baixo). */
+async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
+  await jitter(3000, 7000);
+  const p = await ctx.newPage();
+  try {
+    await p.goto(offer.url, { waitUntil: "domcontentloaded" });
+    checkCaptcha(p.url());
+    const info = await p.evaluate(() => {
+      const t = document.body.innerText;
+      return {
+        error: /Hubo un error|Houve um erro/i.test(t),
+        seller: document.querySelector(".ui-pdp-seller__link-trigger, [class*='seller-info'] [class*='title']")?.textContent?.trim(),
+        platinum: /MercadoL[íi]der Platinum/i.test(t),
+        gold: /MercadoL[íi]der Gold/i.test(t),
+        lider: /MercadoL[íi]der/i.test(t),
+        good: /[ÓO]timo atendimento|Entrega no prazo|Entrega os produtos dentro do prazo/i.test(t),
+        sales: t.match(/\+?\s*([\d.]+)\s*(mil)?\s*vendas?\b/i)?.slice(1, 3),
+      };
+    });
+    if (info.error) return;
+    if (info.seller) { offer.seller.name = info.seller.replace(/^Vendido por\s*/i, ""); offer.seller.externalId = offer.seller.name; }
+    offer.seller.rating = info.platinum || info.gold ? 4.9 : info.lider || info.good ? 4.6 : undefined;
+    if (info.sales) offer.seller.sales = Number(info.sales[0].replace(/\./g, "")) * (info.sales[1] ? 1000 : 1);
+    else if (info.platinum) offer.seller.sales = 10000;
+  } catch (e) {
+    if (e instanceof CaptchaError) throw e;
+  } finally { await p.close(); }
+}
+
+/** Link de afiliado gerado pelo ML (formato "Link curto" do gerador): https://meli.la/XXXXXXX */
+export const ML_AFFILIATE_RE = /^https:\/\/meli\.la\/[A-Za-z0-9]+$/;
+
+/**
+ * Gera links de afiliado em lote pelo gerador oficial (/afiliados/linkbuilder).
+ * O gerador devolve um 2º textarea com 1 link por linha, na mesma ordem das URLs.
+ * Se a quantidade não bater, não devolve nada (evita link trocado entre produtos).
+ */
 export async function mlAffiliateLinks(urls: string[]): Promise<Record<string, string>> {
   if (!urls.length) return {};
+  const tag = process.env.ML_TAG || "freeitasrafa";
   return withContext(async (ctx) => {
     const page = await ctx.newPage();
-    await page.goto("https://www.mercadolivre.com.br/afiliados/linkbuilder", { waitUntil: "networkidle" });
+    await page.goto("https://www.mercadolivre.com.br/afiliados/linkbuilder", { waitUntil: "domcontentloaded" });
     checkCaptcha(page.url());
-    await page.locator("textarea").first().fill(urls.join("\n"));
+    const input = page.locator("textarea").first();
+    await input.waitFor({ timeout: 20000 }).catch(() => {
+      throw new CaptchaError("gerador de links não abriu (sessão expirada ou bloqueio): " + page.url());
+    });
+
+    // confere a etiqueta em uso antes de gerar
+    const body = await page.evaluate(() => document.body.innerText);
+    if (!new RegExp(`Etiqueta em uso:?\\s*${tag}`, "i").test(body.replace(/\s+/g, " ")) && !body.includes(tag)) {
+      throw new Error(`etiqueta "${tag}" não está selecionada no gerador do ML`);
+    }
+
+    // o botão "Gerar" só habilita com digitação de verdade (fill não dispara o React)
+    await input.click();
+    await input.pressSequentially(urls.join("\n"), { delay: 4 });
     await jitter(800, 1600);
-    await page.getByRole("button", { name: /gerar/i }).click();
-    await page.waitForTimeout(4000);
-    // Links gerados aparecem como inputs/textos com mercadolivre.com/sec/
-    const generated: string[] = await page.$$eval("input, textarea, a, span", (els) =>
-      els.map((e) => (e as HTMLInputElement).value || e.textContent || "")
-         .map((s) => s.trim())
-         .filter((s) => /^https:\/\/mercadolivre\.com\/sec\//.test(s)));
-    const out: Record<string, string> = {};
-    urls.forEach((u, i) => { if (generated[i]) out[u] = generated[i]; });
-    return out;
+    await page.locator("button.links-form__button").click({ timeout: 10000 });
+
+    const output = page.locator("textarea.andes-form-control__field").nth(1);
+    await page.waitForFunction(
+      () => /https:\/\/meli\.la\//.test([...document.querySelectorAll("textarea")].map((e) => e.value).join("\n")),
+      null, { timeout: 20000 },
+    );
+    const lines = (await output.inputValue()).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (lines.length !== urls.length || !lines.every((l) => ML_AFFILIATE_RE.test(l))) {
+      throw new Error(`gerador devolveu ${lines.length} links para ${urls.length} URLs; nada foi usado`);
+    }
+    return Object.fromEntries(urls.map((u, i) => [u, lines[i]]));
   });
 }

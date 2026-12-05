@@ -10,7 +10,7 @@ const offer = (o: Partial<RawOffer> = {}): RawOffer => ({
   externalId: "MLB123",
   title: "Fone Bluetooth JBL Tune 520BT",
   url: "https://produto.mercadolivre.com.br/MLB-123-fone",
-  affiliateUrl: "https://mercadolivre.com/sec/1abcXyz",
+  affiliateUrl: "https://meli.la/1abcXyz",
   price: 199.9,
   listPrice: 299.9,
   seller: { externalId: "jbl", name: "JBL", isOfficial: true, rating: 4.9, sales: 50000 },
@@ -51,7 +51,8 @@ describe("antigolpe", () => {
       expect(r.blocked, affiliateUrl).toBe(true);
       expect(r.reasons.join()).toMatch(/fora de domínio oficial/);
     }
-    expect(domainOk("https://mercadolivre.com/sec/1abc")).toBe(true);
+    expect(domainOk("https://meli.la/2sCSJgd")).toBe(true);
+    expect(domainOk("https://meli.la.golpe.com/2sCSJgd")).toBe(false);
     expect(domainOk("https://www.amazon.com.br/dp/B0ABC?tag=x-20")).toBe(true);
   });
 
