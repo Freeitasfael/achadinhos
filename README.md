@@ -19,9 +19,9 @@ Um único serviço **free** roda tudo no mesmo processo (`server.ts`): painel, r
 1. No seu PC: `npm run ml:login` (gera o `ml-session.json`) e confira o `.env.render` (valores do Supabase e senha do painel).
 2. Render (workspace sem outros serviços) → **New → Blueprint** → `Freeitasfael/achadinhos` → cole os valores do `.env.render` → **Apply**.
 3. No serviço **achadinhos** → *Environment* → **Secret Files** → `ml-session.json` com o conteúdo do arquivo.
-4. Abra `https://achadinhos.onrender.com/whatsapp` (usuário qualquer + `PANEL_PASSWORD`) e leia o QR com o **chip dedicado**.
+4. Abra `https://achadinhos-cgxa.onrender.com/whatsapp` (a URL aparece no topo do serviço no Render) (usuário qualquer + `PANEL_PASSWORD`) e leia o QR com o **chip dedicado**.
 5. **Grupos e filas** → puxe os grupos e deixe **só o grupo de teste** numa fila.
-6. Reforço para não dormir: crie um monitor HTTP grátis (UptimeRobot ou cron-job.org) para `https://achadinhos.onrender.com/api/health` a cada 5 min.
+6. Reforço para não dormir: crie um monitor HTTP grátis (UptimeRobot ou cron-job.org) para `https://achadinhos-cgxa.onrender.com/api/health` a cada 5 min.
 
 Limites do free: 750 h/mês por workspace (1 serviço 24/7 ≈ 744 h), 512 MB de RAM, servidor nos EUA (o ML e o WhatsApp veem um IP americano).
 

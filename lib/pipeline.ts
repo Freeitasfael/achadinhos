@@ -55,7 +55,9 @@ export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | 
 export async function shortLink(offerId: string, target: string) {
   const code = crypto.randomBytes(4).toString("base64url");
   await db.from("short_links").insert({ code, offer_id: offerId, target_url: target });
-  return process.env.PUBLIC_BASE_URL ? `${process.env.PUBLIC_BASE_URL.replace(/\/$/, "")}/r/${code}` : target;
+  // No Render, RENDER_EXTERNAL_URL já traz a URL real do serviço (ex.: https://achadinhos-xxxx.onrender.com)
+  const base = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL;
+  return base ? `${base.replace(/\/$/, "")}/r/${code}` : target;
 }
 
 /** Gera texto e coloca nas filas do nicho (fila sem nicho recebe tudo) */

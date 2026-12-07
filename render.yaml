@@ -37,7 +37,7 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: PUBLIC_BASE_URL
-        sync: false   # https://achadinhos.onrender.com (a URL que o Render mostrar), para o link curto /r/
+        sync: false   # opcional: domínio próprio do link curto /r/. Vazio = usa a URL do Render (RENDER_EXTERNAL_URL)
       - key: MIN_TRUST_SCORE
         value: "70"
       - key: TZ
