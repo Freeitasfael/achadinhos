@@ -18,12 +18,14 @@ Um único serviço **free** roda tudo no mesmo processo (`server.ts`): painel, r
 
 1. No seu PC: `npm run ml:login` (gera o `ml-session.json`) e confira o `.env.render` (valores do Supabase e senha do painel).
 2. Render (workspace sem outros serviços) → **New → Blueprint** → `Freeitasfael/achadinhos` → cole os valores do `.env.render` → **Apply**.
-3. No serviço **achadinhos** → *Environment* → **Secret Files** → `ml-session.json` com o conteúdo do arquivo.
+3. **Mercado Livre roda no seu PC**: o ML bloqueia IP de data center (pede captcha/login no Render). No PC, rode uma vez
+   `powershell -ExecutionPolicy Bypass -File scripts\agendar-ml.ps1`: o Windows coleta o ML a cada 30 min (com o PC ligado)
+   e põe as ofertas na fila do Supabase; quem envia é o Render. Log em `logs\ml-coleta.log`. No Render fica `COLLECT_ML=0`.
 4. Abra `https://achadinhos-cgxa.onrender.com/whatsapp` (a URL aparece no topo do serviço no Render) (usuário qualquer + `PANEL_PASSWORD`) e leia o QR com o **chip dedicado**.
 5. **Grupos e filas** → puxe os grupos e deixe **só o grupo de teste** numa fila.
 6. Reforço para não dormir: crie um monitor HTTP grátis (UptimeRobot ou cron-job.org) para `https://achadinhos-cgxa.onrender.com/api/health` a cada 5 min.
 
-Limites do free: 750 h/mês por workspace (1 serviço 24/7 ≈ 744 h), 512 MB de RAM, servidor nos EUA (o ML e o WhatsApp veem um IP americano).
+Limites do free: 750 h/mês por workspace (1 serviço 24/7 ≈ 744 h), 512 MB de RAM, servidor nos EUA (o WhatsApp vê um IP americano; por isso o ML fica no PC). A Shopee usa a API oficial e roda no Render 24 h.
 
 ## Colocar no ar numa VPS
 
