@@ -10,6 +10,9 @@ import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/a
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 const alert = (message: string, level = "warn") => db.from("alerts").insert({ message, level });
 
+const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
+let mlPausedUntil = 0;
+
 /** Coleta: roda a cada 30 min */
 async function collect() {
   const cfg = await getSettings();
@@ -28,7 +31,9 @@ async function collect() {
     }
   }
 
-  if (mlEnabled()) {
+  if (mlEnabled() && Date.now() < mlPausedUntil) {
+    log(`ML em pausa até ${new Date(mlPausedUntil).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo" })} (pediu captcha/login)`);
+  } else if (mlEnabled()) {
     try {
       const mlOffers = await collectMercadoLivre(8);
       const passed: Ingested[] = [];
@@ -45,8 +50,10 @@ async function collect() {
         approved.push(p);
       }
     } catch (e) {
+      // captcha/login: para de insistir por 6 h (insistir do mesmo IP arrisca bloquear a conta)
+      if (e instanceof CaptchaError) mlPausedUntil = Date.now() + ML_PAUSE_MS;
       const msg = e instanceof CaptchaError
-        ? "Mercado Livre pediu captcha/login. Robô ML pausado até você renovar a sessão (npm run ml:login)."
+        ? `Mercado Livre pediu captcha/login (${(e as Error).message}). Robô ML pausado por 6 h.`
         : `Mercado Livre falhou: ${(e as Error).message}`;
       log(msg); await alert(msg, e instanceof CaptchaError ? "error" : "warn");
     }
