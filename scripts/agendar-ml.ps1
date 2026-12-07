@@ -8,7 +8,8 @@ New-Item -ItemType Directory -Force (Join-Path $pasta "logs") | Out-Null
 # roda escondido (sem piscar janela) e grava o resultado em logs\ml-coleta.log
 $cmd = "cd /d `"$pasta`" && npm run -s ml:coleta >> logs\ml-coleta.log 2>&1"
 $vbs = Join-Path $pasta "scripts\ml-coleta-oculto.vbs"
-Set-Content -Encoding ASCII $vbs "CreateObject(""WScript.Shell"").Run ""cmd /c $($cmd.Replace('"','""'))"", 0, True"
+$cmdVbs = $cmd -replace '"', '""'   # no VBScript, aspas dentro de texto são dobradas
+Set-Content -Encoding ASCII $vbs ('CreateObject("WScript.Shell").Run "cmd /c ' + $cmdVbs + '", 0, True')
 
 $acao = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`""
 $inicio = (Get-Date).Date.AddHours((Get-Date).Hour).AddMinutes(([math]::Floor((Get-Date).Minute / 30) + 1) * 30)
