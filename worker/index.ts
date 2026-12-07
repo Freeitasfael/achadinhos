@@ -1,14 +1,12 @@
 import cron from "node-cron";
 import { db } from "../lib/db";
-import { enqueue, ingest, type Ingested } from "../lib/pipeline";
+import { enqueue, ingest } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
 import { sendTelegram, sendWhatsApp } from "../lib/senders";
-import { collectShopee, shopeeEnabled } from "./collectors/shopee";
-import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled, prepareMlSession } from "./collectors/mercadolivre";
+import { shopeeEnabled } from "./collectors/shopee";
+import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
-
-const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
-const alert = (message: string, level = "warn") => db.from("alerts").insert({ message, level });
+import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -17,46 +15,15 @@ let mlPausedUntil = 0;
 async function collect() {
   const cfg = await getSettings();
   if (cfg.paused) return;
-  const approved: Ingested[] = [];
+  const approved = await collectShopeeAll(cfg);
 
-  if (shopeeEnabled()) {
-    for (const [niche, kws] of Object.entries(cfg.nicheKeywords)) {
-      for (const kw of kws) {
-        try {
-          for (const o of await collectShopee(kw, 15, niche)) {
-            const r = await ingest(o, cfg.minScore); if (r?.status === "approved") approved.push(r);
-          }
-        } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
-      }
-    }
-  }
-
-  if (mlEnabled() && Date.now() < mlPausedUntil) {
+  if (mlCollectHere() && Date.now() < mlPausedUntil) {
     log(`ML em pausa até ${new Date(mlPausedUntil).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo" })} (pediu captcha/login)`);
-  } else if (mlEnabled()) {
-    try {
-      const mlOffers = await collectMercadoLivre(8);
-      const passed: Ingested[] = [];
-      for (const o of mlOffers) {
-        o.category ??= nicheFor(o.title, cfg.nicheKeywords);
-        const r = await ingest(o, cfg.minScore); if (r?.status === "approved") passed.push(r);
-      }
-      const links = await mlAffiliateLinks(passed.map((p) => p.raw.url));
-      for (const p of passed) {
-        const aff = links[p.raw.url];
-        if (!aff) { await alert(`ML: não gerou link de afiliado para ${p.raw.title}`); continue; }
-        p.raw.affiliateUrl = aff;
-        await db.from("products").update({ affiliate_url: aff }).eq("id", p.product.id);
-        approved.push(p);
-      }
-    } catch (e) {
-      // captcha/login: para de insistir por 6 h (insistir do mesmo IP arrisca bloquear a conta)
-      if (e instanceof CaptchaError) mlPausedUntil = Date.now() + ML_PAUSE_MS;
-      const msg = e instanceof CaptchaError
-        ? `Mercado Livre pediu captcha/login (${(e as Error).message}). Robô ML pausado por 6 h.`
-        : `Mercado Livre falhou: ${(e as Error).message}`;
-      log(msg); await alert(msg, e instanceof CaptchaError ? "error" : "warn");
-    }
+  } else if (mlCollectHere()) {
+    // captcha/login: para de insistir por 6 h (insistir do mesmo IP arrisca bloquear a conta)
+    const ml = await collectMl(cfg);
+    if (ml.captcha) mlPausedUntil = Date.now() + ML_PAUSE_MS;
+    approved.push(...ml.approved);
   }
 
   await enqueue(approved);
@@ -148,4 +115,4 @@ if (!process.env.EVOLUTION_URL) {
   const { startWhatsApp } = await import("../lib/whatsapp");
   startWhatsApp().catch((e) => log("whatsapp", e));
 }
-log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlEnabled()} amazon:${amazonEnabled()}`);
+log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlCollectHere()} amazon:${amazonEnabled()}`);

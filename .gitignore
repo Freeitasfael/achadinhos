@@ -7,3 +7,6 @@ ml-session.json
 *.tsbuildinfo
 .ml-profile
 supabase/.temp
+ml-pausa.txt
+logs/
+scripts/ml-coleta-oculto.vbs

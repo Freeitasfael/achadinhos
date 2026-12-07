@@ -8,6 +8,7 @@
     "start": "next start",
     "worker": "node --env-file-if-exists=.env --import tsx worker/index.ts",
     "ml:login": "node --env-file-if-exists=.env --import tsx worker/ml-login.ts",
+    "ml:coleta": "node --env-file-if-exists=.env --import tsx worker/ml-coleta.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ml": "node --env-file-if-exists=.env --import tsx scripts/test-ml.ts",

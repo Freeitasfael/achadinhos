@@ -26,6 +26,8 @@ services:
         value: freeitasrafa
       - key: ML_STORAGE_STATE
         value: /app/ml-session.json
+      - key: COLLECT_ML          # o ML bloqueia IP de data center: a coleta do ML roda no PC (npm run ml:coleta)
+        value: "0"
       - key: AMAZON_TAG
         sync: false
       - key: SHOPEE_APP_ID
