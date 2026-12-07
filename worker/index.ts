@@ -129,10 +129,16 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
   });
 }
 
-every("*/30 * * * *", "collect", collect);
+// COLLECT=0 desliga a coleta (útil para testar só o WhatsApp). Sem coleta ao ligar: o Render reinicia
+// com frequência e cada reinício viraria uma visita extra ao ML.
+if (process.env.COLLECT !== "0") every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
 every("*/2 * * * *", "amazon", processManualLinks);
 
 if (prepareMlSession()) log("sessão do ML copiada do Secret File");
-log(`worker no ar — shopee:${shopeeEnabled()} ml:${mlEnabled()} amazon:${amazonEnabled()}`);
-collect().catch((e) => log("primeira coleta", e));
+// WhatsApp interno (Baileys) quando não há Evolution configurada
+if (!process.env.EVOLUTION_URL) {
+  const { startWhatsApp } = await import("../lib/whatsapp");
+  startWhatsApp().catch((e) => log("whatsapp", e));
+}
+log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlEnabled()} amazon:${amazonEnabled()}`);

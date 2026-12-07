@@ -1,9 +1,20 @@
-# Render Blueprint: painel + worker + WhatsApp (Evolution API)
-# Render → New → Blueprint → escolha o repositório Freeitasfael/achadinhos
-# Os valores marcados com sync:false são pedidos na criação (cole do arquivo .env.render gerado no seu PC).
+# Render Blueprint — custo zero: 1 serviço web FREE com painel + robôs + WhatsApp (Baileys) no mesmo processo.
+# Render → New → Blueprint → repositório Freeitasfael/achadinhos.
+# Os campos sync:false são pedidos na criação: cole os valores do arquivo .env.render (só no seu PC).
+#
+# Limites do plano free (por isso tudo num serviço só):
+#  - 750 h/mês por workspace: 1 serviço 24/7 usa ~744 h. Não crie outro serviço neste workspace.
+#  - dorme após 15 min sem acesso: o server.ts se acessa a cada 10 min + monitor externo em /api/health.
+#  - 512 MB de RAM; disco apagado a cada reinício (sessão do WhatsApp fica no Supabase).
 
-envVarGroups:
-  - name: achadinhos
+services:
+  - type: web
+    name: achadinhos
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: virginia
+    healthCheckPath: /api/health
     envVars:
       - key: SUPABASE_URL
         sync: false
@@ -13,6 +24,8 @@ envVarGroups:
         sync: false
       - key: ML_TAG
         value: freeitasrafa
+      - key: ML_STORAGE_STATE
+        value: /app/ml-session.json
       - key: AMAZON_TAG
         sync: false
       - key: SHOPEE_APP_ID
@@ -23,115 +36,11 @@ envVarGroups:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
-      - key: EVOLUTION_INSTANCE
-        value: achadinhos
+      - key: PUBLIC_BASE_URL
+        sync: false   # https://achadinhos.onrender.com (a URL que o Render mostrar), para o link curto /r/
       - key: MIN_TRUST_SCORE
         value: "70"
       - key: TZ
         value: America/Sao_Paulo
-
-services:
-  # WhatsApp. Plano pago: não pode dormir, senão o número desconecta.
-  # Sessão do WhatsApp fica no Supabase (schema evolution_api), então não precisa de disco.
-  - type: web
-    name: achadinhos-evolution
-    runtime: image
-    image:
-      url: docker.io/evoapicloud/evolution-api:v2.3.8
-    plan: starter
-    region: virginia
-    healthCheckPath: /
-    envVars:
-      - key: AUTHENTICATION_API_KEY
-        generateValue: true
-      - key: PORT
-        value: "8080"
-      - key: SERVER_PORT
-        value: "8080"
-      - key: SERVER_URL
-        sync: false   # https://achadinhos-evolution.onrender.com (a URL que o Render mostrar)
-      - key: LANGUAGE
-        value: pt-BR
-      - key: LOG_LEVEL
-        value: ERROR,WARN,INFO
-      - key: DEL_INSTANCE
-        value: "false"
-      - key: DATABASE_PROVIDER
-        value: postgresql
-      - key: DATABASE_CONNECTION_URI
-        sync: false   # pooler do Supabase com ?schema=evolution_api (está no .env.render)
-      - key: DATABASE_CONNECTION_CLIENT_NAME
-        value: achadinhos
-      - key: DATABASE_SAVE_DATA_INSTANCE
-        value: "true"
-      - key: DATABASE_SAVE_DATA_NEW_MESSAGE
-        value: "false"
-      - key: DATABASE_SAVE_MESSAGE_UPDATE
-        value: "false"
-      - key: DATABASE_SAVE_DATA_CONTACTS
-        value: "false"
-      - key: DATABASE_SAVE_DATA_CHATS
-        value: "false"
-      - key: DATABASE_SAVE_DATA_LABELS
-        value: "false"
-      - key: DATABASE_SAVE_DATA_HISTORIC
-        value: "false"
-      - key: CACHE_REDIS_ENABLED
-        value: "false"
-      - key: CACHE_LOCAL_ENABLED
-        value: "true"
-      - key: CONFIG_SESSION_PHONE_CLIENT
-        value: Achadinhos
-      - key: CONFIG_SESSION_PHONE_NAME
-        value: Chrome
-      - key: QRCODE_LIMIT
-        value: "30"
-      - key: WEBSOCKET_ENABLED
-        value: "false"
-
-  # Robôs: coleta a cada 30 min e envio a cada minuto. Plano pago (worker não existe no free).
-  # Adicione o Secret File "ml-session.json" (gerado com npm run ml:login) neste serviço.
-  - type: worker
-    name: achadinhos-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerCommand: npm run worker
-    plan: starter
-    region: virginia
-    envVars:
-      - fromGroup: achadinhos
-      - key: ML_STORAGE_STATE
-        value: /app/ml-session.json
-      - key: EVOLUTION_URL
-        fromService:
-          type: web
-          name: achadinhos-evolution
-          property: hostport
-      - key: EVOLUTION_API_KEY
-        fromService:
-          type: web
-          name: achadinhos-evolution
-          envVarKey: AUTHENTICATION_API_KEY
-      - key: PUBLIC_BASE_URL
-        sync: false   # vazio = posts com link meli.la direto; ou a URL do painel para rastrear cliques
-
-  # Painel. Free dorme após 15 min sem acesso (o link curto /r/ demora ~1 min para acordar).
-  # Para rastrear cliques sem atraso, mude para starter.
-  - type: web
-    name: achadinhos-painel
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    plan: free
-    region: virginia
-    healthCheckPath: /api/health
-    envVars:
-      - fromGroup: achadinhos
-      - key: EVOLUTION_URL
-        sync: false   # URL pública da Evolution (free não usa a rede privada)
-      - key: EVOLUTION_API_KEY
-        fromService:
-          type: web
-          name: achadinhos-evolution
-          envVarKey: AUTHENTICATION_API_KEY
-      - key: PUBLIC_BASE_URL
-        sync: false
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=320

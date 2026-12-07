@@ -12,15 +12,18 @@ a cada 1 min   →  envio com intervalo aleatório e horário (08h–22h) → Wh
 ```
 O painel (`/`) mostra os envios, os cliques e os golpes barrados, e tem o botão **Pausar tudo**.
 
-## Colocar no ar no Render (sem VPS)
+## Colocar no ar no Render (custo zero, 24/7)
 
-O `render.yaml` cria 3 serviços na região Virginia: **achadinhos-evolution** (WhatsApp, Starter), **achadinhos-worker** (robôs, Starter) e **achadinhos-painel** (Free). Custo mínimo ≈ US$ 14/mês. A sessão do WhatsApp fica no Supabase (schema `evolution_api`), então não precisa de disco.
+Um único serviço **free** roda tudo no mesmo processo (`server.ts`): painel, robôs e WhatsApp (Baileys, sessão guardada no Supabase).
 
-1. Gere o `.env.render` no seu PC (já tem os valores do Supabase e a senha do painel).
-2. Render → **New → Blueprint** → repositório `Freeitasfael/achadinhos`. Cole os valores pedidos a partir do `.env.render` e confirme.
-3. No serviço **achadinhos-worker** → *Environment* → **Secret Files** → `ml-session.json` com o conteúdo do arquivo gerado pelo `npm run ml:login`.
-4. Abra `https://achadinhos-evolution.onrender.com/manager`, entre com o `AUTHENTICATION_API_KEY` (aba *Environment* do serviço), crie a instância `achadinhos` e leia o QR com o **chip dedicado**.
-5. Painel: `https://achadinhos-painel.onrender.com` → **Grupos e filas** → puxe os grupos e deixe **só o grupo de teste** numa fila.
+1. No seu PC: `npm run ml:login` (gera o `ml-session.json`) e confira o `.env.render` (valores do Supabase e senha do painel).
+2. Render (workspace sem outros serviços) → **New → Blueprint** → `Freeitasfael/achadinhos` → cole os valores do `.env.render` → **Apply**.
+3. No serviço **achadinhos** → *Environment* → **Secret Files** → `ml-session.json` com o conteúdo do arquivo.
+4. Abra `https://achadinhos.onrender.com/whatsapp` (usuário qualquer + `PANEL_PASSWORD`) e leia o QR com o **chip dedicado**.
+5. **Grupos e filas** → puxe os grupos e deixe **só o grupo de teste** numa fila.
+6. Reforço para não dormir: crie um monitor HTTP grátis (UptimeRobot ou cron-job.org) para `https://achadinhos.onrender.com/api/health` a cada 5 min.
+
+Limites do free: 750 h/mês por workspace (1 serviço 24/7 ≈ 744 h), 512 MB de RAM, servidor nos EUA (o ML e o WhatsApp veem um IP americano).
 
 ## Colocar no ar numa VPS
 
