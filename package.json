@@ -11,19 +11,24 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ml": "node --env-file-if-exists=.env --import tsx scripts/test-ml.ts",
-    "test:shopee": "node --env-file-if-exists=.env --import tsx scripts/test-shopee.ts"
+    "test:shopee": "node --env-file-if-exists=.env --import tsx scripts/test-shopee.ts",
+    "serve": "node --env-file-if-exists=.env --import tsx server.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
+    "baileys": "7.1.1",
     "next": "^15.0.0",
     "node-cron": "^3.0.3",
+    "pino": "9.14.0",
     "playwright": "^1.48.0",
+    "qrcode": "1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/node-cron": "^3.0.11",
+    "@types/qrcode": "1.5.6",
     "@types/react": "^19.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",

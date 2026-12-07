@@ -1,4 +1,14 @@
-/** Envio para WhatsApp (Evolution API) e Telegram (bot oficial) */
+/** Envio para WhatsApp (Baileys interno ou Evolution API) e Telegram (bot oficial) */
+import { getBridge } from "./wa-bridge";
+
+/** Sem EVOLUTION_URL = WhatsApp interno (Baileys, mesmo processo). Com EVOLUTION_URL = Evolution API. */
+const useEvolution = () => !!process.env.EVOLUTION_URL;
+
+function bridge() {
+  const b = getBridge();
+  if (!b) throw new Error("WhatsApp interno não está rodando neste processo (use npm run serve)");
+  return b;
+}
 
 /** No Render o endereço interno vem como "host:porta", sem http:// */
 export function evolutionBase(raw = process.env.EVOLUTION_URL || ""): string {
@@ -7,6 +17,7 @@ export function evolutionBase(raw = process.env.EVOLUTION_URL || ""): string {
 }
 
 export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?: string) {
+  if (!useEvolution()) return bridge().send(groupJid, caption, imageUrl);
   const base = evolutionBase();
   const inst = process.env.EVOLUTION_INSTANCE!;
   const headers = { "Content-Type": "application/json", apikey: process.env.EVOLUTION_API_KEY! };
@@ -22,6 +33,7 @@ export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?:
 }
 
 export async function listWhatsAppGroups(): Promise<{ id: string; subject: string; size?: number }[]> {
+  if (!useEvolution()) return bridge().groups();
   const res = await fetch(
     `${evolutionBase()}/group/fetchAllGroups/${process.env.EVOLUTION_INSTANCE}?getParticipants=false`,
     { headers: { apikey: process.env.EVOLUTION_API_KEY! } }

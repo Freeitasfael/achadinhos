@@ -1,0 +1,176 @@
+/**
+ * WhatsApp direto pelo Baileys (a mesma biblioteca que a Evolution usa por baixo), sem servidor extra.
+ * - Sessão guardada no Supabase (tabela wa_auth): reinício do servidor não pede QR de novo.
+ * - Roda dentro do processo do worker. O painel (Next) conversa com ele pela ponte em lib/wa-bridge.ts.
+ * Só é usado quando EVOLUTION_URL não está definido.
+ */
+import makeWASocket, {
+  BufferJSON, Browsers, DisconnectReason, fetchLatestBaileysVersion, initAuthCreds,
+  makeCacheableSignalKeyStore, proto,
+  type AuthenticationCreds, type GroupMetadata, type SignalDataSet, type SignalDataTypeMap, type WASocket,
+} from "baileys";
+import pino from "pino";
+import { db } from "./db";
+import { setBridge, type WaStatus } from "./wa-bridge";
+
+const logger = pino({ level: process.env.WA_LOG_LEVEL || "warn" });
+const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[whatsapp]", ...a);
+
+/* ── sessão no Supabase ───────────────────────────────────────────────────── */
+
+const toJson = (v: unknown) => JSON.parse(JSON.stringify(v, BufferJSON.replacer));
+const fromJson = <T>(v: unknown): T => JSON.parse(JSON.stringify(v), BufferJSON.reviver);
+
+async function useSupabaseAuthState() {
+  const { data: row } = await db.from("wa_auth").select("data").eq("id", "creds").maybeSingle();
+  const creds: AuthenticationCreds = row ? fromJson(row.data) : initAuthCreds();
+
+  const keys = {
+    async get<T extends keyof SignalDataTypeMap>(type: T, ids: string[]) {
+      const out: { [id: string]: SignalDataTypeMap[T] } = {};
+      if (!ids.length) return out;
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        const { data, error } = await db.from("wa_auth").select("id,data").in("id", chunk.map((id) => `${type}-${id}`));
+        if (error) throw new Error("wa_auth get: " + error.message);
+        for (const r of data || []) {
+          let value = fromJson<unknown>(r.data);
+          if (type === "app-state-sync-key" && value) value = proto.Message.AppStateSyncKeyData.fromObject(value as object);
+          out[(r.id as string).slice(type.length + 1)] = value as SignalDataTypeMap[T];
+        }
+      }
+      return out;
+    },
+    async set(data: SignalDataSet) {
+      const upserts: { id: string; data: unknown; updated_at: string }[] = [];
+      const deletes: string[] = [];
+      const now = new Date().toISOString();
+      for (const type of Object.keys(data) as (keyof SignalDataTypeMap)[]) {
+        for (const [id, value] of Object.entries(data[type] || {})) {
+          if (value) upserts.push({ id: `${type}-${id}`, data: toJson(value), updated_at: now });
+          else deletes.push(`${type}-${id}`);
+        }
+      }
+      for (let i = 0; i < upserts.length; i += 200) {
+        const { error } = await db.from("wa_auth").upsert(upserts.slice(i, i + 200));
+        if (error) throw new Error("wa_auth set: " + error.message);
+      }
+      for (let i = 0; i < deletes.length; i += 200) await db.from("wa_auth").delete().in("id", deletes.slice(i, i + 200));
+    },
+    async clear() { await db.from("wa_auth").delete().neq("id", "creds"); },
+  };
+
+  return {
+    state: { creds, keys },
+    saveCreds: async () => {
+      const { error } = await db.from("wa_auth").upsert({ id: "creds", data: toJson(creds), updated_at: new Date().toISOString() });
+      if (error) log("erro ao salvar sessão:", error.message);
+    },
+  };
+}
+
+async function clearSession() {
+  await db.from("wa_auth").delete().neq("id", "");
+}
+
+/* ── conexão ──────────────────────────────────────────────────────────────── */
+
+let sock: WASocket | null = null;
+let status: WaStatus = { state: "connecting" };
+let retries = 0;
+let starting = false;
+const groupCache = new Map<string, { meta: GroupMetadata; at: number }>();
+
+export function whatsappEnabled() {
+  return !process.env.EVOLUTION_URL;
+}
+
+export async function startWhatsApp(): Promise<void> {
+  if (starting) return;
+  starting = true;
+  try {
+    const { state, saveCreds } = await useSupabaseAuthState();
+    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+    sock = makeWASocket({
+      ...(version ? { version } : {}),
+      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
+      logger,
+      browser: Browsers.ubuntu("Chrome"),
+      markOnlineOnConnect: false,      // não aparece "online" o tempo todo e o celular continua recebendo notificação
+      syncFullHistory: false, // só a sincronização mínima padrão (desligar tudo quebra o mapeamento de LIDs)
+      generateHighQualityLinkPreview: false,
+      cachedGroupMetadata: async (jid) => groupCache.get(jid)?.meta,
+    });
+    sock.ev.on("creds.update", saveCreds);
+    sock.ev.on("groups.update", (ups) => ups.forEach((u) => u.id && groupCache.delete(u.id)));
+
+    sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+      if (qr) { status = { state: "qr", qr }; log("aguardando leitura do QR no painel (/whatsapp)"); }
+      if (connection === "open") {
+        retries = 0;
+        status = { state: "open", me: sock?.user?.id?.split(":")[0] };
+        log("conectado como", status.me);
+      }
+      if (connection === "close") {
+        const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+        sock = null; starting = false;
+        if (code === DisconnectReason.loggedOut) {
+          log("desconectado pelo celular; limpando sessão e gerando novo QR");
+          await clearSession();
+          status = { state: "logged_out" };
+          setTimeout(() => startWhatsApp(), 3000);
+        } else {
+          retries++;
+          const wait = Math.min(60_000, 2000 * 2 ** Math.min(retries, 5));
+          status = { state: "connecting", error: `conexão caiu (código ${code ?? "?"}); tentando de novo em ${Math.round(wait / 1000)}s` };
+          log(status.error);
+          setTimeout(() => startWhatsApp(), wait);
+        }
+      }
+    });
+  } catch (e) {
+    starting = false;
+    status = { state: "connecting", error: (e as Error).message };
+    log("falha ao iniciar:", (e as Error).message);
+    setTimeout(() => startWhatsApp(), 30_000);
+  }
+}
+
+function requireOpen(): WASocket {
+  if (!sock || status.state !== "open") throw new Error("WhatsApp não está conectado (abra /whatsapp no painel)");
+  return sock;
+}
+
+export async function waSend(jid: string, caption: string, imageUrl?: string) {
+  const s = requireOpen();
+  if (imageUrl) {
+    try { await s.sendMessage(jid, { image: { url: imageUrl }, caption }); return; }
+    catch (e) { log("imagem falhou, enviando só texto:", (e as Error).message); }
+  }
+  await s.sendMessage(jid, { text: caption });
+}
+
+export async function waGroups(): Promise<{ id: string; subject: string; size?: number }[]> {
+  const all = await requireOpen().groupFetchAllParticipating();
+  const now = Date.now();
+  return Object.values(all).map((g) => {
+    groupCache.set(g.id, { meta: g, at: now });
+    return { id: g.id, subject: g.subject, size: g.participants?.length };
+  });
+}
+
+export async function waLogout() {
+  try { await sock?.logout(); } catch { /* já desconectado */ }
+  await clearSession();
+  status = { state: "logged_out" };
+  sock = null; starting = false;
+  setTimeout(() => startWhatsApp(), 2000);
+}
+
+/** Expõe o WhatsApp para o painel (mesmo processo) */
+setBridge({
+  status: () => status,
+  send: waSend,
+  groups: waGroups,
+  logout: waLogout,
+});
