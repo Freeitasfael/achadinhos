@@ -2,10 +2,9 @@ import crypto from "node:crypto";
 import { db, type RawOffer } from "./db";
 import { scoreOffer, type TrustResult } from "./trust";
 import { buildPost } from "./copy";
+import { repostBlockReason } from "./repost";
 
 /** Fluxo comum a todos os marketplaces: salvar → antigolpe → link curto → texto → filas */
-
-const REPOST_DAYS = 3;
 
 export interface Ingested {
   offer: { id: string };
@@ -38,12 +37,19 @@ export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | 
     sellerBlacklisted: !!seller?.blacklisted, priceHistory: (hist || []).map((h) => Number(h.price)),
   });
 
-  // não repetir produto postado recentemente
-  const recent = product.last_posted_at &&
-    Date.now() - new Date(product.last_posted_at).getTime() < REPOST_DAYS * 864e5;
-  if (recent) trust.reasons.push(`já postado nos últimos ${REPOST_DAYS} dias`);
+  // não repetir: só volta se o preço se manteve ou caiu (ver lib/repost.ts)
+  const [{ data: lastSent }, { count: queued }] = await Promise.all([
+    db.from("offers").select("price").eq("product_id", product.id).eq("status", "sent")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    db.from("offers").select("id", { count: "exact", head: true }).eq("product_id", product.id).eq("status", "queued"),
+  ]);
+  const repeat = repostBlockReason({
+    price: o.price, lastPostedPrice: lastSent ? Number(lastSent.price) : null,
+    lastPostedAt: product.last_posted_at, alreadyQueued: (queued ?? 0) > 0,
+  });
+  if (repeat) trust.reasons.push(repeat);
 
-  const status = trust.blocked ? "blocked" : recent ? "rejected" : trust.score >= minScore ? "approved" : "rejected";
+  const status = trust.blocked ? "blocked" : repeat ? "rejected" : trust.score >= minScore ? "approved" : "rejected";
   const { data: offer } = await db.from("offers").insert({
     product_id: product.id, price: o.price, list_price: o.listPrice,
     trust_score: trust.score, trust_reasons: trust.reasons, status,
