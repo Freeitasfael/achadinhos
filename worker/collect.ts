@@ -1,6 +1,6 @@
 import { db } from "../lib/db";
 import { ingest, type Ingested } from "../lib/pipeline";
-import { nicheFor, type Settings } from "../lib/settings";
+import { keywordsForRound, nicheFor, type Settings } from "../lib/settings";
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
 import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled } from "./collectors/mercadolivre";
 
@@ -13,18 +13,20 @@ export const alert = (message: string, level = "warn") => db.from("alerts").inse
  */
 export const mlCollectHere = () => process.env.COLLECT_ML !== "0" && mlEnabled();
 
+/** Buscas na Shopee por coleta: o mesmo número de antes (8), em rodízio pela lista inteira */
+export const SHOPEE_KEYWORDS_PER_RUN = 8;
+
 /** Shopee: API oficial, roda de qualquer lugar */
 export async function collectShopeeAll(cfg: Settings): Promise<Ingested[]> {
   const approved: Ingested[] = [];
   if (!shopeeEnabled()) return approved;
-  for (const [niche, kws] of Object.entries(cfg.nicheKeywords)) {
-    for (const kw of kws) {
-      try {
-        for (const o of await collectShopee(kw, 15, niche)) {
-          const r = await ingest(o, cfg.minScore); if (r?.status === "approved") approved.push(r);
-        }
-      } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
-    }
+  const round = Math.floor(Date.now() / (30 * 60 * 1000)); // muda a cada meia hora
+  for (const [niche, kw] of keywordsForRound(cfg.nicheKeywords, round, SHOPEE_KEYWORDS_PER_RUN)) {
+    try {
+      for (const o of await collectShopee(kw, 15, niche)) {
+        const r = await ingest(o, cfg.minScore); if (r?.status === "approved") approved.push(r);
+      }
+    } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
   }
   return approved;
 }

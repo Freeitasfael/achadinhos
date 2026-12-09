@@ -39,6 +39,21 @@ export function nicheFor(title: string, nk: NicheKeywords): string | undefined {
   return undefined;
 }
 
+/**
+ * Rodízio: cada coleta usa só `perRun` palavras-chave, as próximas da lista, alternando entre os nichos.
+ * Assim a lista pode ser grande sem aumentar o número de buscas por coleta.
+ * `round` é o número da coleta (ex.: meia-hora atual); a lista inteira é coberta a cada ceil(total/perRun) coletas.
+ */
+export function keywordsForRound(nk: NicheKeywords, round: number, perRun: number): [string, string][] {
+  // intercala os nichos (casa1, moda1, tech1, casa2, ...) para cada coleta ter variedade
+  const lists = Object.entries(nk).map(([n, ks]) => ks.map((k) => [n, k] as [string, string]));
+  const flat: [string, string][] = [];
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) flat.push(l[i]);
+  if (flat.length <= perRun) return flat;
+  const start = ((round * perRun) % flat.length + flat.length) % flat.length;
+  return Array.from({ length: perRun }, (_, i) => flat[(start + i) % flat.length]);
+}
+
 /** "casa: air fryer, panela\ntech: fone" ⇄ { casa: [...], tech: [...] } */
 export function parseNicheText(text: string): NicheKeywords {
   const out: NicheKeywords = {};
