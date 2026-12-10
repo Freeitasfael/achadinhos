@@ -7,7 +7,7 @@ export interface Theme { id: string; name: string; from: string; to: string; key
 
 /** Datas em MM-DD; "from" maior que "to" atravessa a virada do ano. Datas móveis (Carnaval, Páscoa, Mães, Pais) de 2027. */
 export const THEMES: Theme[] = [
-  { id: "natal", name: "Natal", from: "11-15", to: "12-24", keywords: ["arvore de natal", "enfeite de natal", "pisca pisca", "presente amigo secreto", "kit presente", "luz de natal", "guirlanda", "caneca presente", "toalha de mesa natal", "presente ate 50 reais"] },
+  { id: "natal", name: "Natal", from: "11-15", to: "12-24", keywords: ["arvore de natal", "enfeite de natal", "pisca pisca", "presente amigo secreto", "kit presente", "luz de natal", "guirlanda", "caneca presente", "toalha de mesa natal", "presente ate 50 reais", "decoracao de natal"] },
   { id: "reveillon", name: "Réveillon", from: "12-20", to: "01-01", keywords: ["vestido branco", "camisa branca", "taca de vidro", "decoracao ano novo", "sandalia branca"] },
   { id: "verao", name: "Verão e viagem", from: "12-15", to: "03-10", keywords: ["ventilador", "guarda sol", "cadeira de praia", "protetor solar", "bolsa termica", "biquini", "mala de viagem", "chinelo", "garrafa termica", "repelente"] },
   { id: "aulas", name: "Volta às aulas", from: "01-05", to: "02-28", keywords: ["mochila escolar", "estojo escolar", "caderno", "lancheira", "material escolar", "garrafa infantil", "tenis infantil"] },
@@ -27,6 +27,8 @@ export const DAILY_KEYWORDS = [
   "cafe", "papel higienico", "sabao em po", "detergente", "amaciante", "desodorante", "creme dental",
   "shampoo", "fralda", "lenco umedecido", "racao", "areia gato", "absorvente", "escova de dente",
   "pilha", "carregador", "cabo usb", "pano de prato", "esponja", "saco de lixo", "pote hermetico", "lampada led",
+  // pedidos do usuário em 10/12/2026: comida, saúde, kit emergência, escola
+  "nutella", "creatina", "whey protein", "vitamina", "lamparina", "radio portatil", "lanterna recarregavel", "material escolar",
 ];
 
 const md = (d: Date) => {
@@ -66,6 +68,8 @@ export const PREMIUM_KEYWORDS = [
   "havaianas", "nike tenis", "adidas tenis", "stanley copo", "jbl caixa de som", "kindle",
   "maquiagem boca rosa", "base mac", "perfume importado", "natura perfume", "o boticario perfume",
   "air fryer philips walita", "aspirador robo xiaomi", "smart tv samsung", "notebook dell",
+  // pedidos do usuário em 10/12/2026: beleza e cabelo de marca
+  "skin care coreano", "perfume", "shampoo kerastase", "shampoo wella", "shampoo senscience",
 ];
 
 export function mixedKeywords(niche: [string, string][], round: number, n: number, date = new Date()): [string, string][] {
