@@ -96,6 +96,17 @@ export function cleanMlUrl(href: string): string {
 interface Card {
   href: string; title: string; img?: string; seller?: string; official: boolean;
   priceLabel?: string; prevLabel?: string; a11y: string; ship: string;
+  /** números MLB que aparecem no quadro (o do anúncio costuma estar no botão de favoritar/carrinho) */
+  ids: string[];
+}
+
+/** id do anúncio achado no quadro, por produto (para pedir a % de comissão de link "Ofertas do dia") */
+const itemHint = new Map<string, string>();
+
+/** dos números MLB do quadro, o que não é o do catálogo; só se houver exatamente um */
+export function itemIdFromCard(ids: string[], catalogId?: string): string | undefined {
+  const c = [...new Set(ids.map((i) => i.replace("-", "")))].filter((i) => i !== catalogId && /^MLB\d{9,}$/.test(i));
+  return c.length === 1 ? c[0] : undefined;
 }
 
 /** Lê os cards "poly-card" da página (ofertas do dia e resultado de busca usam o mesmo componente) */
@@ -114,6 +125,7 @@ async function readCards(page: import("playwright").Page): Promise<Card[]> {
         official: !!sellerEl?.querySelector("[aria-label*='oficial' i]") || /loja oficial/i.test(sellerEl?.textContent || ""),
         priceLabel: card.querySelector(".poly-price__current .andes-money-amount")?.getAttribute("aria-label") || undefined,
         prevLabel: card.querySelector(".andes-money-amount--previous")?.getAttribute("aria-label") || undefined,
+        ids: card.outerHTML.match(/MLB-?\d{8,}/g) || [],
         a11y: [...card.querySelectorAll(".andes-visually-hidden, .poly-component__review-compacted")]
           .map((e) => e.textContent || "").join(" "),
         // frete: texto do bloco de envio + rótulos (o selo FULL é um ícone com aria-label)
@@ -138,6 +150,8 @@ function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean 
   }).slice(0, limit).map((c) => {
     const price = parseReais(c.priceLabel)!;
     const list = parseReais(c.prevLabel);
+    const hint = itemIdFromCard(c.ids, mlId(c.href));
+    if (hint) itemHint.set(mlId(c.href)!, hint);
     const rating = c.a11y.match(/ClassificaS*s+([d.,]+)s+des+5/i)?.[1];
     return {
       marketplace: "mercadolivre",
@@ -270,7 +284,7 @@ export function mlItemId(url: string): string | undefined {
 async function fillCommissions(ctx: BrowserContext, offers: RawOffer[]) {
   for (const o of offers) {
     if (o.commissionRate) continue;
-    const id = mlItemId(o.url);
+    const id = mlItemId(o.url) ?? itemHint.get(o.externalId);
     if (!id) continue;
     await jitter(1500, 3500);
     try {
@@ -294,9 +308,16 @@ export function commissionPct(text?: string | null): number | undefined {
 async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
   await jitter(3000, 7000);
   const p = await ctx.newPage();
+  // a % de comissão chega depois do carregamento: a própria página pede /meliconnect/commissions
+  let apiPct: number | undefined;
+  p.on("response", async (r) => {
+    if (!/\/meliconnect\/commissions/.test(r.url()) || !r.ok()) return;
+    try { const n = Number((await r.json())?.percentage); if (n > 0 && n <= 60) apiPct = n; } catch {}
+  });
   try {
     await p.goto(offer.url, { waitUntil: "domcontentloaded" });
     checkCaptcha(p.url());
+    await p.waitForSelector(".stripe-commission", { timeout: 5000 }).catch(() => {});
     const info = await p.evaluate(() => {
       const t = document.body.innerText;
       return {
@@ -312,7 +333,7 @@ async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
       };
     });
     if (info.error) return;
-    const pct = commissionPct(info.commission);
+    const pct = apiPct ?? commissionPct(info.commission);
     if (pct) offer.commissionRate = pct / 100;
     if (info.seller) { offer.seller.name = info.seller.replace(/^Vendido por\s*/i, ""); offer.seller.externalId = offer.seller.name; }
     offer.seller.rating = info.platinum || info.gold ? 4.9 : info.lider || info.good ? 4.6 : undefined;

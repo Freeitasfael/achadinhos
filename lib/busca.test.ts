@@ -22,7 +22,7 @@ describe("busca de produtos", () => {
   });
 });
 
-import { commissionPct, mlItemId, similarTitles } from "../worker/collectors/mercadolivre";
+import { commissionPct, itemIdFromCard, mlItemId, similarTitles } from "../worker/collectors/mercadolivre";
 describe("variedade nas buscas da coleta", () => {
   it("reconhece títulos quase iguais", () => {
     expect(similarTitles("Capa Capinha + Película Tela 3d Para Motorola", "Capa Capinha Aveludada + Película Para Motorola")).toBe(true);
@@ -46,5 +46,13 @@ describe("id do anúncio do ML", () => {
     expect(mlItemId("https://www.mercadolivre.com.br/monitor/p/MLB47900489?pdp_filters=item_id%3AMLB5350127318")).toBe("MLB5350127318");
     expect(mlItemId("https://produto.mercadolivre.com.br/MLB-1234567-fone-bluetooth")).toBe("MLB1234567");
     expect(mlItemId("https://www.mercadolivre.com.br/monitor/p/MLB47900489")).toBeUndefined();
+  });
+});
+
+describe("id do anúncio no quadro do produto", () => {
+  it("usa o único número que não é o do catálogo", () => {
+    expect(itemIdFromCard(["MLB47900489", "MLB5350127318", "MLB-5350127318"], "MLB47900489")).toBe("MLB5350127318");
+    expect(itemIdFromCard(["MLB47900489"], "MLB47900489")).toBeUndefined();
+    expect(itemIdFromCard(["MLB5350127318", "MLB5350127999"], "MLB47900489")).toBeUndefined();
   });
 });
