@@ -158,5 +158,108 @@ img.th{width:56px;height:56px;object-fit:cover;border-radius:8px}
 .alert svg{color:var(--dim);margin-top:2px;flex-shrink:0}
 .alert.error{color:var(--bad)}.alert.error svg{color:var(--bad)}
 
-@media (max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}}
-@media (max-width:900px){.shell{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.side .sec{display:none}.side form{margin:0}.cols{grid-template-columns:1fr}main{padding:20px}.cal .d{min-height:72px}}
+/* menu do celular (escondido no computador) */
+.mtop,.mtabs{display:none}
+
+@media (max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}main{padding:28px 24px 56px}}
+
+/* ===== celular ===== */
+@media (max-width:820px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .shell>.side{display:none}
+  main{padding:16px 14px calc(88px + env(safe-area-inset-bottom))}
+
+  /* topo: nome da tela */
+  .mtop{display:flex;align-items:center;position:sticky;top:0;z-index:20;height:52px;padding:0 16px;padding-top:env(safe-area-inset-top);
+    background:rgba(250,250,249,.92);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
+  .mtop .brand{padding:0;font-size:15px}
+  .mtop .brand i{width:26px;height:26px;font-size:13px}
+
+  /* barra de baixo, no alcance do dedão */
+  .mtabs{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;
+    padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:rgba(255,255,255,.96);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line)}
+  .mtabs a,.mtabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:52px;padding:0;
+    border:0;border-radius:10px;background:transparent;box-shadow:none;color:var(--mut);font-size:11px;font-weight:500;text-decoration:none}
+  .mtabs a.on,.mtabs button.on{color:var(--text)}
+  .mtabs a.on svg,.mtabs button.on svg{color:var(--acc)}
+  .mtabs a:active,.mtabs button:active{background:var(--muted)}
+
+  /* gaveta com todas as telas */
+  .msheet{position:fixed;inset:0;z-index:40;background:rgba(20,20,15,.32);display:flex;align-items:flex-end;animation:fade .15s ease-out}
+  .msheet .side{position:relative;height:auto;max-height:82vh;width:100%;border:0;border-radius:18px 18px 0 0;
+    padding:8px 12px calc(16px + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;column-gap:6px;align-content:start;animation:up .2s ease-out}
+  .msheet .side>div{min-width:0}
+  .msheet .grab{grid-column:1/-1;width:40px;height:4px;border-radius:9px;background:var(--line2);margin:4px auto 6px}
+  .msheet .side .sec{padding:12px 10px 4px}
+  .msheet .side a{padding:11px 10px;font-size:14px}
+  .msheet .side form{grid-column:1/-1;margin-top:10px;border-top:1px solid var(--line)}
+  @keyframes up{from{transform:translateY(24px);opacity:.6}}
+  @keyframes fade{from{opacity:0}}
+
+  /* cabeçalho das telas */
+  .head{margin-bottom:18px;gap:12px}
+  .head h1,h1{font-size:21px}
+  .head>.row{width:100%;padding:2px 0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .head>.row::-webkit-scrollbar{display:none}
+  .head>.row>*{flex-shrink:0}
+  h2{margin:26px 0 10px}
+
+  /* toque: alvos de 44px e campos de 16px (o iPhone não dá zoom sozinho) */
+  button{height:42px;padding:0 16px;font-size:14px}
+  button.sm{height:36px;padding:0 12px;font-size:13px}
+  input,select{height:44px}
+  input,select,textarea{font-size:16px}
+  input[type=checkbox],input[type=radio]{width:22px;height:22px}
+  /* formulários em linha quebram para a linha de baixo em vez de passar da tela */
+  main form{flex-wrap:wrap !important;max-width:100%}
+  main input:not([type=checkbox]):not([type=radio]),main select{max-width:100%;min-width:0}
+  main form>input:not([type=hidden]):not([type=checkbox]),main form>select{flex:1 1 160px}
+
+  .card{padding:14px;border-radius:12px}
+  .grid{grid-template-columns:1fr;gap:10px}
+  .kpis{gap:10px}
+  .kpi .big{font-size:24px}
+  .kpi .ico{right:14px;top:14px}
+
+  /* produtos: 2 por linha */
+  .prods{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .prod .in{padding:10px 10px 12px;gap:4px}
+  .prod .t{font-size:12.5px;min-height:34px}
+  .prod .p{font-size:16px}
+  .prod .ft{flex-wrap:wrap;gap:4px}
+  .prod .ft .pill{font-size:11px;padding:1px 7px}
+  .prod form button{height:38px}
+
+  /* tabelas viram cartões (nomes das colunas vêm do table-labels.tsx) */
+  table thead{display:none}
+  table,tbody,tr,td{display:block;width:100%}
+  tbody tr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;box-shadow:var(--shadow)}
+  .card tbody tr{border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:10px 0;margin:0}
+  .card tbody tr:last-child{border-bottom:0}
+  tbody tr:hover td{background:transparent}
+  td{border:0;padding:4px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:right;min-height:30px}
+  td[data-label]::before{content:attr(data-label);color:var(--mut);font-size:12.5px;font-weight:500;text-align:left;flex-shrink:0}
+  td:not([data-label]),td.lead{display:block;text-align:left}
+  td.lead::before{display:none}
+  td.lead{font-weight:550;font-size:14px;padding-bottom:6px}
+  td:empty{display:none}
+  td[colspan]{display:block;text-align:left}
+  td form{display:inline-flex}
+  td form button{width:100%}
+  img.th{width:64px;height:64px}
+
+  /* calendário vira lista: só os dias com data forte ou campanha */
+  .cal{grid-template-columns:1fr;gap:1px}
+  .cal .dow,.cal .d.out,.cal .d:not(.has):not(.today){display:none}
+  .cal .d{min-height:0;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:12px}
+  .cal .d::before{content:attr(data-dow);font-size:12px;color:var(--mut);width:30px}
+  .cal .n{width:26px}
+  .cal .d .theme{width:100%;margin:0 !important;padding-left:62px}
+  .ev{font-size:13px;padding:5px 10px}
+
+  .bars{height:130px;gap:4px}
+  .axis{gap:4px}.axis em{font-size:10px}
+  .legend{gap:10px;font-size:12px}
+  .empty{padding:20px}
+}

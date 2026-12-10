@@ -55,7 +55,7 @@ export default async function Calendario({ searchParams }: { searchParams: Promi
           const big = datesByYear[d.getUTCFullYear()].filter((x) => x.md === mmdd);
           const th = themesOn(mmdd);
           return (
-            <div key={ymd} className={`d${out ? " out" : ""}${ymd === today ? " today" : ""}`}>
+            <div key={ymd} data-dow={DOW[d.getUTCDay()]} className={`d${out ? " out" : ""}${ymd === today ? " today" : ""}${big.length || byDay[ymd]?.length ? " has" : ""}`}>
               <span className="n">{d.getUTCDate()}</span>
               {big.map((b) => <span key={b.name} className="ev big">{b.name}</span>)}
               {(byDay[ymd] || []).map((c) => (
