@@ -8,6 +8,7 @@ import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
 import { processSearches } from "./search";
+import { MIX_WINDOW, pickNext, SIMILAR_GAP } from "../lib/mix";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -67,9 +68,20 @@ async function dispatch() {
     if (hhmm < q.active_from.slice(0, 5) || hhmm > q.active_to.slice(0, 5)) continue;
     // fila sem grupo ativo não consome oferta (senão marcaria como enviada sem enviar)
     if (!q.queue_groups?.some((qg: { groups?: { active?: boolean } }) => qg.groups?.active)) continue;
-    const { data: item } = await db.from("queue_items").select("*, offers(*, products(*))")
-      .eq("queue_id", q.id).order("created_at").limit(1).maybeSingle();
-    if (!item) continue;
+    // mistura: entre os primeiros da fila, pega o que for diferente dos últimos posts (outra categoria, outro tipo)
+    const { data: head } = await db.from("queue_items").select("*, offers(*, products(*))")
+      .eq("queue_id", q.id).order("created_at").limit(MIX_WINDOW);
+    if (!head?.length) continue;
+    const { data: last } = await db.from("sends").select("offers(products(title,category,marketplace))")
+      .eq("status", "ok").order("sent_at", { ascending: false }).limit(SIMILAR_GAP);
+    type P = { title: string; category: string | null; marketplace: string };
+    const recent = (last || []).map((r, i) => {
+      const p = (r as unknown as { offers: { products: P } | null }).offers?.products;
+      return { id: String(i), title: p?.title ?? "", category: p?.category, marketplace: p?.marketplace };
+    });
+    const choice = pickNext(head.map((h) => ({ id: h.id, title: h.offers?.products?.title ?? "", category: h.offers?.products?.category,
+      marketplace: h.offers?.products?.marketplace })), recent);
+    const item = head.find((h) => h.id === choice?.id) ?? head[0];
 
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
     // Evita envio duplo quando duas cópias do robô rodam juntas (troca de versão no Render).
