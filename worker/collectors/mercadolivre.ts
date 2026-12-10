@@ -250,7 +250,14 @@ export async function searchMercadoLivre(query: string, limit = 12): Promise<Raw
   });
 }
 
-/** Lê a reputação do vendedor na página do produto. Se o ML bloquear, segue sem (o score fica mais baixo). */
+/** "GANHOS 5%" / "GANHOS EXTRA 12,5%" (barra de afiliado da página do produto) → 5 / 12.5 */
+export function commissionPct(text?: string | null): number | undefined {
+  const m = text?.match(/(\d+(?:[.,]\d+)?)\s*%/);
+  const n = m ? Number(m[1].replace(",", ".")) : NaN;
+  return n > 0 && n <= 60 ? n : undefined;
+}
+
+/** Lê a reputação do vendedor (e a % de comissão) na página do produto. Se o ML bloquear, segue sem (o score fica mais baixo). */
 async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
   await jitter(3000, 7000);
   const p = await ctx.newPage();
@@ -267,9 +274,13 @@ async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
         lider: /MercadoL[íi]der/i.test(t),
         good: /[ÓO]timo atendimento|Entrega no prazo|Entrega os produtos dentro do prazo/i.test(t),
         sales: t.match(/\+?\s*([\d.]+)\s*(mil)?\s*vendas?\b/i)?.slice(1, 3),
+        // barra de afiliado no topo da página: "GANHOS 5%"
+        commission: document.querySelector(".stripe-commission")?.textContent || undefined,
       };
     });
     if (info.error) return;
+    const pct = commissionPct(info.commission);
+    if (pct) offer.commissionRate = pct / 100;
     if (info.seller) { offer.seller.name = info.seller.replace(/^Vendido por\s*/i, ""); offer.seller.externalId = offer.seller.name; }
     offer.seller.rating = info.platinum || info.gold ? 4.9 : info.lider || info.good ? 4.6 : undefined;
     if (info.sales) offer.seller.sales = Number(info.sales[0].replace(/\./g, "")) * (info.sales[1] ? 1000 : 1);

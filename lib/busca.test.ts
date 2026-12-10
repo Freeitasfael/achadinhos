@@ -22,7 +22,7 @@ describe("busca de produtos", () => {
   });
 });
 
-import { similarTitles } from "../worker/collectors/mercadolivre";
+import { commissionPct, similarTitles } from "../worker/collectors/mercadolivre";
 describe("variedade nas buscas da coleta", () => {
   it("reconhece títulos quase iguais", () => {
     expect(similarTitles("Capa Capinha + Película Tela 3d Para Motorola", "Capa Capinha Aveludada + Película Para Motorola")).toBe(true);
@@ -30,5 +30,13 @@ describe("variedade nas buscas da coleta", () => {
   });
   it("mantém produtos diferentes", () => {
     expect(similarTitles("Caneta Crown Esferográfica Hawai", "Caneta Tinteiro Pena Prata Presente Luxo")).toBe(false);
+  });
+});
+
+describe("comissão do ML na página do produto", () => {
+  it("lê a % da barra de afiliado", () => {
+    expect(commissionPct(" GANHOS 5% Compartilhar ")).toBe(5);
+    expect(commissionPct("GANHOS EXTRA 12,5%")).toBe(12.5);
+    expect(commissionPct("Compartilhar")).toBeUndefined();
   });
 });
