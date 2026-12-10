@@ -50,7 +50,21 @@ export function Bars({ data, unit, per = "dia" }: { data: { label: string; value
   );
 }
 
-export interface ProdCard { id: string; title: string; image?: string | null; price: number; list?: number | null; store: string; score?: number | null }
+export interface ProdCard { id: string; title: string; image?: string | null; price: number; list?: number | null; store: string; score?: number | null; commission?: Commission }
+
+/** Comissão do produto (só no painel, nunca no post): % real da loja ou a padrão das Configurações */
+export interface Commission { pct: number; value: number; estimated: boolean }
+export function commission(price: number, rate: number | string | null | undefined, defaultPct: number): Commission {
+  const r = Number(rate);
+  const pct = r > 0 ? +(r * 100).toFixed(1) : defaultPct;
+  return { pct, value: (Number(price) * pct) / 100, estimated: !(r > 0) };
+}
+export function CommissionText({ c }: { c: Commission }) {
+  const pct = String(c.pct).replace(".", ",");
+  return <span className="com" title={c.estimated ? "A loja não informou: usa a % padrão das Configurações" : "% informada pela loja"}>
+    Comissão {c.estimated ? "~" : ""}{pct}% · <b>{brl(c.value)}</b>{c.estimated ? " (estimada)" : ""}
+  </span>;
+}
 export function Prod({ p, children }: { p: ProdCard; children?: React.ReactNode }) {
   const off = p.list && p.list > p.price ? Math.round((1 - p.price / p.list) * 100) : 0;
   return (
@@ -60,6 +74,7 @@ export function Prod({ p, children }: { p: ProdCard; children?: React.ReactNode 
       <div className="in">
         <div className="t" title={p.title}>{p.title}</div>
         <div className="p">{p.list && off ? <s>{brl(p.list)}</s> : null}{brl(p.price)}</div>
+        {p.commission && <CommissionText c={p.commission} />}
         <div className="ft">
           <span className={`pill st-${p.store}`}>{STORE[p.store] ?? p.store}</span>
           {p.score != null && <span className="pill">nota {p.score}</span>}
