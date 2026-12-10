@@ -31,6 +31,9 @@ export async function collectShopeeAll(cfg: Settings): Promise<Ingested[]> {
   return approved;
 }
 
+/** Buscas por palavra-chave em cada coleta do ML (rodízio pela lista de nichos). Aprovado pelo usuário: 2. */
+export const ML_KEYWORDS_PER_RUN = 2;
+
 /** Páginas das ofertas do dia em rodízio: 1 página por coleta, volta ao início a cada ML_PAGES coletas */
 const ML_PAGES = 20;
 export const mlPageForRound = (now = Date.now()) => (Math.floor(now / (30 * 60e3)) % ML_PAGES) + 1;
@@ -51,7 +54,10 @@ async function recentlySeenMl(offers: RawOffer[]): Promise<Set<string>> {
 export async function collectMl(cfg: Settings): Promise<{ approved: Ingested[]; captcha: boolean }> {
   const approved: Ingested[] = [];
   try {
-    const mlOffers = await collectMercadoLivre(8, mlPageForRound(), recentlySeenMl);
+    const round = Math.floor(Date.now() / (30 * 60e3));
+    const keywords = keywordsForRound(cfg.nicheKeywords, round, ML_KEYWORDS_PER_RUN);
+    const mlOffers = await collectMercadoLivre(8, mlPageForRound(), recentlySeenMl, keywords);
+    log(`coleta ML: página ${mlPageForRound()} + buscas: ${keywords.map(([, k]) => k).join(", ")}`);
     const passed: Ingested[] = [];
     for (const o of mlOffers) {
       o.category ??= nicheFor(o.title, cfg.nicheKeywords);

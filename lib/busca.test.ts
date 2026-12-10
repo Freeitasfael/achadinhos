@@ -21,3 +21,14 @@ describe("busca de produtos", () => {
     expect(isAccessoryFor("Apple iPhone 15 128GB Preto", "iphone 15")).toBe(false);
   });
 });
+
+import { similarTitles } from "../worker/collectors/mercadolivre";
+describe("variedade nas buscas da coleta", () => {
+  it("reconhece títulos quase iguais", () => {
+    expect(similarTitles("Capa Capinha + Película Tela 3d Para Motorola", "Capa Capinha Aveludada + Película Para Motorola")).toBe(true);
+    expect(similarTitles("Caneta Crown Esferográfica Hawai", "Caneta Preta Crown Hawai Esferográfica Slim")).toBe(true);
+  });
+  it("mantém produtos diferentes", () => {
+    expect(similarTitles("Caneta Crown Esferográfica Hawai", "Caneta Tinteiro Pena Prata Presente Luxo")).toBe(false);
+  });
+});

@@ -148,21 +148,55 @@ function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean 
   });
 }
 
+/** Quantos produtos com desconto cada busca por palavra-chave traz para a coleta */
+export const ML_PER_KEYWORD = 3;
+
+/** títulos quase iguais (≥ 50% das palavras em comum): "Capa Capinha + Película Galaxy" × "Kit Capa Capinha Película Galaxy" */
+export function similarTitles(a: string, b: string): boolean {
+  const words = (t: string) => new Set(mlSearchSlug(t).split("-").filter((w) => w.length > 2));
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return false;
+  let common = 0; for (const w of A) if (B.has(w)) common++;
+  return common / Math.min(A.size, B.size) >= 0.5;
+}
+
 /**
- * Ofertas do dia, página `pageNo` (cada coleta abre uma página diferente, para variar os produtos).
- * `skip` descarta produtos já conhecidos ANTES de abrir a página do vendedor (economiza visitas ao ML).
+ * Coleta do ML numa só abertura do navegador:
+ *  - ofertas do dia, página `pageNo` (rodízio, para variar);
+ *  - `keywords` ([nicho, palavra]): busca por relevância e fica só com produto COM desconto (preço riscado).
+ * `skip` descarta produtos já avaliados ANTES de abrir a página do vendedor (economiza visitas ao ML).
  */
 export async function collectMercadoLivre(
-  limit = 8, pageNo = 1, skip?: (offers: RawOffer[]) => Promise<Set<string>>,
+  limit = 8, pageNo = 1, skip?: (offers: RawOffer[]) => Promise<Set<string>>, keywords: [string, string][] = [],
 ): Promise<RawOffer[]> {
   return withContext(async (ctx) => {
     const page = await ctx.newPage();
-    const url = `https://www.mercadolivre.com.br/ofertas${pageNo > 1 ? `?page=${pageNo}` : ""}`;
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    const known = async (list: RawOffer[]) => {
+      if (!skip) return list;
+      const k = await skip(list); return list.filter((o) => !k.has(o.externalId));
+    };
+    await page.goto(`https://www.mercadolivre.com.br/ofertas${pageNo > 1 ? `?page=${pageNo}` : ""}`, { waitUntil: "domcontentloaded" });
     checkCaptcha(page.url());
-    let offers = cardsToOffers(await readCards(page), 60);
-    if (skip) { const known = await skip(offers); offers = offers.filter((o) => !known.has(o.externalId)); }
-    offers = offers.slice(0, limit);
+    const offers = (await known(cardsToOffers(await readCards(page), 60))).slice(0, limit);
+    const seen = new Set(offers.map((o) => o.externalId));
+
+    for (const [niche, kw] of keywords) {
+      const slug = mlSearchSlug(kw);
+      if (!slug) continue;
+      await jitter(4000, 9000);
+      await page.goto(`https://lista.mercadolivre.com.br/${slug}_NoIndex_True`, { waitUntil: "domcontentloaded" });
+      checkCaptcha(page.url());
+      const found = cardsToOffers(await readCards(page), 50,
+        (c) => !!c.prevLabel && titleMatches(c.title, kw) && !isAccessoryFor(c.title, kw))
+        .filter((o) => o.listPrice && !seen.has(o.externalId));
+      const picked: RawOffer[] = [];
+      for (const o of await known(found)) {
+        if (picked.length >= ML_PER_KEYWORD) break;
+        if (picked.some((p) => similarTitles(p.title, o.title))) continue; // variedade dentro da mesma busca
+        picked.push(o);
+      }
+      for (const o of picked) { o.category = niche; seen.add(o.externalId); offers.push(o); }
+    }
     for (const offer of offers) if (!offer.seller.isOfficial) await enrichSeller(ctx, offer);
     return offers;
   });
