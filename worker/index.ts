@@ -103,6 +103,37 @@ async function dispatch() {
   }
 }
 
+/** Campanhas aprovadas no painel: envia na hora marcada para todos os grupos ativos que recebem ofertas */
+async function sendCampaigns() {
+  if ((await getSettings()).paused) return;
+  const { data: due } = await db.from("campaigns").select("*").eq("status", "approved")
+    .lte("send_at", new Date().toISOString()).order("send_at").limit(3);
+  for (const c of due || []) {
+    // reserva (evita envio duplo se duas cópias do robô rodarem juntas)
+    const { data: claimed } = await db.from("campaigns").update({ status: "sending" })
+      .eq("id", c.id).eq("status", "approved").select("id");
+    if (!claimed?.length) continue;
+    // mesmos grupos que recebem ofertas: ativos e ligados a uma fila ativa
+    const { data: qs } = await db.from("queues").select("queue_groups(groups(*))").eq("active", true);
+    type G = { id: string; channel: string; external_id: string; name: string; active: boolean };
+    const groups = new Map<string, G>();
+    for (const q of qs || []) for (const qg of (q.queue_groups || []) as unknown as { groups: G | null }[]) if (qg.groups?.active) groups.set(qg.groups.id, qg.groups);
+    const errors: string[] = [];
+    for (const g of groups.values()) {
+      try {
+        if (g.channel === "whatsapp") await sendWhatsApp(g.external_id, c.body, c.image_url || undefined);
+        else await sendTelegram(g.external_id, c.body, c.image_url || undefined);
+      } catch (e) { errors.push(`${g.name}: ${(e as Error).message}`); }
+      await new Promise((r) => setTimeout(r, 4000 + Math.random() * 8000));
+    }
+    await db.from("campaigns").update({
+      status: errors.length && errors.length === groups.size ? "error" : "sent",
+      error: errors.join(" | ") || (groups.size ? null : "nenhum grupo ativo"), sent_at: new Date().toISOString(),
+    }).eq("id", c.id);
+    if (errors.length) await alert(`Campanha "${c.title}" com falha: ${errors.join(" | ")}`, "error");
+  }
+}
+
 /** Roda uma tarefa sem sobrepor a execução anterior */
 function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
@@ -116,6 +147,7 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
 // com frequência e cada reinício viraria uma visita extra ao ML.
 if (process.env.COLLECT !== "0") every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
+every("* * * * *", "campanhas", sendCampaigns);
 every("*/2 * * * *", "amazon", processManualLinks);
 // buscas da tela /busca: Shopee aqui (API); Mercado Livre no PC (npm run ml:buscas)
 every("* * * * *", "buscas", async () => {
