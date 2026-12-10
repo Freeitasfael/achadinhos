@@ -1,13 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { authEnabled, readSession, SESSION_COOKIE } from "./lib/session";
 
-// Senha simples (Basic Auth) no painel. /r/* (links curtos) fica público.
-export function middleware(req: NextRequest) {
-  if (req.nextUrl.pathname.startsWith("/r/") || req.nextUrl.pathname === "/api/health") return NextResponse.next();
-  const pass = process.env.PANEL_PASSWORD;
-  if (!pass) return NextResponse.next();
-  const auth = req.headers.get("authorization")?.split(" ")[1];
-  const given = auth ? atob(auth).split(":").slice(1).join(":") : null; // senha pode ter ":"
-  if (given === pass) return NextResponse.next();
-  return new NextResponse("Acesso restrito", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Achadinhos"' } });
+// Login do painel (tela /login + cookie de sessão assinado). Links curtos /r/* e /api/health ficam públicos.
+const PUBLIC = (p: string) => p === "/login" || p.startsWith("/r/") || p === "/api/health";
+
+export async function middleware(req: NextRequest) {
+  const { pathname, search } = req.nextUrl;
+  if (PUBLIC(pathname) || !authEnabled()) return NextResponse.next();
+  if (await readSession(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+
+  if (pathname.startsWith("/api/")) return new NextResponse("Faça login no painel", { status: 401 });
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = `?next=${encodeURIComponent(pathname + search)}`;
+  return NextResponse.redirect(url);
 }
 export const config = { matcher: ["/((?!_next|favicon.ico).*)"] };

@@ -21,7 +21,7 @@ Um único serviço **free** roda tudo no mesmo processo (`server.ts`): painel, r
 3. **Mercado Livre roda no seu PC**: o ML bloqueia IP de data center (pede captcha/login no Render). No PC, rode uma vez
    `powershell -ExecutionPolicy Bypass -File scripts\agendar-ml.ps1`: o Windows coleta o ML a cada 30 min (com o PC ligado)
    e põe as ofertas na fila do Supabase; quem envia é o Render. Log em `logs\ml-coleta.log`. No Render fica `COLLECT_ML=0`.
-4. Abra `https://achadinhos-cgxa.onrender.com/whatsapp` (a URL aparece no topo do serviço no Render) (usuário qualquer + `PANEL_PASSWORD`) e leia o QR com o **chip dedicado**.
+4. Abra `https://achadinhos-cgxa.onrender.com/whatsapp` (a URL aparece no topo do serviço no Render) (tela de login: `PANEL_USER` + `PANEL_PASSWORD`; 5 erros bloqueiam o IP por 15 min; trocar a senha desconecta todos) e leia o QR com o **chip dedicado**.
 5. **Grupos e filas** → puxe os grupos e deixe **só o grupo de teste** numa fila.
 6. Reforço para não dormir: crie um monitor HTTP grátis (UptimeRobot ou cron-job.org) para `https://achadinhos-cgxa.onrender.com/api/health` a cada 5 min.
 
