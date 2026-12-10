@@ -58,9 +58,27 @@ export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | 
   return { offer, product, raw: o, status, trust };
 }
 
-export async function shortLink(offerId: string, target: string) {
-  const code = crypto.randomBytes(4).toString("base64url");
-  await db.from("short_links").insert({ code, offer_id: offerId, target_url: target });
+const STOP = new Set(["de","da","do","das","dos","com","para","pra","sem","em","e","a","o","as","os","kit","cor","novo","nova","original","x","p","c"]);
+
+/** "Tenda Gazebo Sanfonada Articulada 3x3m" → "tenda-gazebo-sanfonada" (até 3 palavras, até 28 letras) */
+export function linkSlug(title: string): string {
+  const words = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim().split(" ")
+    .filter((w) => w.length > 1 && !STOP.has(w) && !/^\d+$/.test(w));
+  let out = "";
+  for (const w of words.slice(0, 3)) { const next = out ? `${out}-${w}` : w; if (next.length > 28) break; out = next; }
+  return out || "oferta";
+}
+
+/** Link curto com o nome do produto: /r/tenda-gazebo-sanfonada-k7 (2 letras no fim para não repetir) */
+export async function shortLink(offerId: string, target: string, title = "") {
+  let code = "";
+  for (let i = 0; i < 5; i++) {
+    code = `${linkSlug(title)}-${crypto.randomBytes(2).toString("hex").slice(0, i < 3 ? 2 : 4)}`;
+    const { error } = await db.from("short_links").insert({ code, offer_id: offerId, target_url: target });
+    if (!error) break;
+    if (i === 4) throw error;
+  }
   // No Render, RENDER_EXTERNAL_URL já traz a URL real do serviço (ex.: https://achadinhos-xxxx.onrender.com)
   const base = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL;
   return base ? `${base.replace(/\/$/, "")}/r/${code}` : target;
@@ -71,7 +89,7 @@ export async function enqueue(items: Ingested[]) {
   const { data: queues } = await db.from("queues").select("*").eq("active", true);
   for (const it of items) {
     if (it.status !== "approved" || !it.raw.affiliateUrl) continue;
-    const link = await shortLink(it.offer.id, it.raw.affiliateUrl);
+    const link = await shortLink(it.offer.id, it.raw.affiliateUrl, it.raw.title);
     const text = await buildPost(it.raw, link);
     await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer.id);
     const targets = (queues || []).filter((q) => !q.niche || q.niche === it.raw.category);
