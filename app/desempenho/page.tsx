@@ -142,7 +142,7 @@ export default async function Desempenho() {
         <div className="card stack">
           <h3>Aviso na descrição do grupo (LGPD)</h3>
           <p className="mut">Como o sistema guarda reações e respostas pelo número, cole este texto na descrição de cada grupo:</p>
-          <pre style={{ whiteSpace: "pre-wrap", background: "var(--paper2)", padding: 12, borderRadius: 4, fontFamily: "var(--mono)", fontSize: 12.5 }}>{`Para melhorar as ofertas, medimos de forma automática os cliques nos links (cidade aproximada e tipo de aparelho) e as reações e respostas no grupo, associadas ao seu número. Não vendemos nem compartilhamos esses dados. Para não participar, é só sair do grupo ou pedir a exclusão dos seus dados a um administrador.`}</pre>
+          <pre style={{ whiteSpace: "pre-wrap", background: "var(--muted)", padding: 12, borderRadius: 4, fontFamily: "var(--mono)", fontSize: 12.5 }}>{`Para melhorar as ofertas, medimos de forma automática os cliques nos links (cidade aproximada e tipo de aparelho) e as reações e respostas no grupo, associadas ao seu número. Não vendemos nem compartilhamos esses dados. Para não participar, é só sair do grupo ou pedir a exclusão dos seus dados a um administrador.`}</pre>
         </div>
         <div className="card stack">
           <h3>Cidade de quem clica</h3>

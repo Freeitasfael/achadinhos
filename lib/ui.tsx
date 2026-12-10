@@ -55,7 +55,7 @@ export function Prod({ p, children }: { p: ProdCard; children?: React.ReactNode 
   const off = p.list && p.list > p.price ? Math.round((1 - p.price / p.list) * 100) : 0;
   return (
     <div className="prod">
-      {p.image ? <img src={p.image} alt="" loading="lazy" /> : <div style={{ aspectRatio: 1, background: "var(--paper2)" }} />}
+      {p.image ? <img src={p.image} alt="" loading="lazy" /> : <div style={{ aspectRatio: 1, background: "var(--muted)" }} />}
       {off > 0 && <span className="off">-{off}%</span>}
       <div className="in">
         <div className="t" title={p.title}>{p.title}</div>

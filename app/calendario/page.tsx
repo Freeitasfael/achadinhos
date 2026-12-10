@@ -41,10 +41,10 @@ export default async function Calendario({ searchParams }: { searchParams: Promi
           <a href="/campanhas"><button className="primary sm">+ Nova campanha</button></a>
       </Head>
       <div className="legend" style={{ marginBottom: 12 }}>
-        <span><b style={{ background: "var(--tag)" }} />Data forte de venda</span>
-        <span><b style={{ background: "var(--warnbg)", borderLeft: "4px solid var(--warn)" }} />Campanha esperando aprovação</span>
-        <span><b style={{ background: "var(--white)", borderLeft: "4px solid var(--ink)" }} />Campanha aprovada</span>
-        <span><b style={{ background: "var(--okbg)", borderLeft: "4px solid var(--ok)" }} />Campanha enviada</span>
+        <span><b style={{ background: "var(--accbg)", boxShadow: "inset 0 0 0 1px var(--accline)" }} />Data forte de venda</span>
+        <span><b style={{ background: "var(--warnbg)", boxShadow: "inset 0 0 0 1px #ecd9a8" }} />Campanha esperando aprovação</span>
+        <span><b style={{ background: "#eef0f9", boxShadow: "inset 0 0 0 1px #d5daf0" }} />Campanha aprovada</span>
+        <span><b style={{ background: "var(--okbg)", boxShadow: "inset 0 0 0 1px #cfe6d7" }} />Campanha enviada</span>
         <span>Texto miúdo = época usada nas buscas</span>
       </div>
       <div className="cal">
