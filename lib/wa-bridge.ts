@@ -11,7 +11,7 @@ export type WaStatus =
 
 export interface WaBridge {
   status(): WaStatus;
-  send(jid: string, caption: string, imageUrl?: string): Promise<void>;
+  send(jid: string, caption: string, imageUrl?: string): Promise<string | undefined>; // id da mensagem
   groups(): Promise<{ id: string; subject: string; size?: number }[]>;
   logout(): Promise<void>;
 }

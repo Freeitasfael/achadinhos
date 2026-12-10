@@ -12,6 +12,7 @@ import makeWASocket, {
 import pino from "pino";
 import { db } from "./db";
 import { setBridge, type WaStatus } from "./wa-bridge";
+import { attachEngagement, saveMembers } from "./engagement";
 
 const logger = pino({ level: process.env.WA_LOG_LEVEL || "warn" });
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[whatsapp]", ...a);
@@ -102,6 +103,7 @@ export async function startWhatsApp(): Promise<void> {
       cachedGroupMetadata: async (jid) => groupCache.get(jid)?.meta,
     });
     sock.ev.on("creds.update", saveCreds);
+    attachEngagement(sock); // só lê reações, respostas, entradas e saídas (não envia nada)
     sock.ev.on("groups.update", (ups) => ups.forEach((u) => u.id && groupCache.delete(u.id)));
 
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
@@ -110,6 +112,7 @@ export async function startWhatsApp(): Promise<void> {
         retries = 0;
         status = { state: "open", me: sock?.user?.id?.split(":")[0] };
         log("conectado como", status.me);
+        waGroups().catch(() => {}); // atualiza a lista de membros (com número) dos grupos
       }
       if (connection === "close") {
         const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
@@ -141,18 +144,20 @@ function requireOpen(): WASocket {
   return sock;
 }
 
-export async function waSend(jid: string, caption: string, imageUrl?: string) {
+/** Envia e devolve o id da mensagem (liga reações e respostas ao post) */
+export async function waSend(jid: string, caption: string, imageUrl?: string): Promise<string | undefined> {
   const s = requireOpen();
   if (imageUrl) {
-    try { await s.sendMessage(jid, { image: { url: imageUrl }, caption }); return; }
+    try { return (await s.sendMessage(jid, { image: { url: imageUrl }, caption }))?.key.id ?? undefined; }
     catch (e) { log("imagem falhou, enviando só texto:", (e as Error).message); }
   }
-  await s.sendMessage(jid, { text: caption });
+  return (await s.sendMessage(jid, { text: caption }))?.key.id ?? undefined;
 }
 
 export async function waGroups(): Promise<{ id: string; subject: string; size?: number }[]> {
   const all = await requireOpen().groupFetchAllParticipating();
   const now = Date.now();
+  for (const g of Object.values(all)) saveMembers(sock!, g.id, g.participants || []).catch(() => {});
   return Object.values(all).map((g) => {
     groupCache.set(g.id, { meta: g, at: now });
     return { id: g.id, subject: g.subject, size: g.participants?.length };

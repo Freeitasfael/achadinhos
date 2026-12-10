@@ -30,7 +30,7 @@ export default async function Home() {
   const [settings, sent, clicks, blocked, queued, alerts, next, camps, ...perDay] = await Promise.all([
     db.from("settings").select("*").eq("id", 1).single(),
     db.from("sends").select("id", { count: "exact", head: true }).gte("sent_at", since).eq("status", "ok"),
-    db.from("clicks").select("id", { count: "exact", head: true }).gte("clicked_at", since),
+    db.from("clicks").select("id", { count: "exact", head: true }).eq("bot", false).gte("clicked_at", since),
     db.from("offers").select("id", { count: "exact", head: true }).gte("created_at", since).eq("status", "blocked"),
     db.from("queue_items").select("id", { count: "exact", head: true }),
     db.from("alerts").select("*").eq("seen", false).order("created_at", { ascending: false }).limit(8),

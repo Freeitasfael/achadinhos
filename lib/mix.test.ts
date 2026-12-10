@@ -42,4 +42,11 @@ describe("mistura dos posts", () => {
     const queue = [it_("1", "Aspirador Robô"), it_("2", "Aspirador Vertical")];
     expect(pickNext(queue, [it_("x", "Aspirador Portátil")])?.id).toBe("1");
   });
+  it("com pesos, a categoria que mais converte sai mais vezes", () => {
+    const q = Array.from({ length: 8 }, (_, i) => ({ id: String(i), title: `Produto ${i} modelo${i}`, category: i % 2 ? "cozinha" : "pet" }));
+    let seed = 1; const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let coz = 0;
+    for (let n = 0; n < 400; n++) if (pickNext(q, [], (x) => (x.category === "cozinha" ? 2 : 0.5), rng)?.category === "cozinha") coz++;
+    expect(coz).toBeGreaterThan(280);
+  });
 });

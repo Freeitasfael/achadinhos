@@ -16,7 +16,8 @@ export function evolutionBase(raw = process.env.EVOLUTION_URL || ""): string {
   return /^https?:\/\//.test(u) ? u : `http://${u}`;
 }
 
-export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?: string) {
+/** Devolve o id da mensagem no WhatsApp, quando disponível */
+export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?: string): Promise<string | undefined> {
   if (!useEvolution()) return bridge().send(groupJid, caption, imageUrl);
   const base = evolutionBase();
   const inst = process.env.EVOLUTION_INSTANCE!;
@@ -30,6 +31,8 @@ export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?:
         method: "POST", headers, body: JSON.stringify({ number: groupJid, text: caption }),
       });
   if (!res.ok) throw new Error(`WhatsApp ${res.status}: ${await res.text()}`);
+  const body = await res.json().catch(() => null) as { key?: { id?: string } } | null;
+  return body?.key?.id;
 }
 
 export async function listWhatsAppGroups(): Promise<{ id: string; subject: string; size?: number }[]> {

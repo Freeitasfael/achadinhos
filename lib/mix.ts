@@ -3,7 +3,7 @@
  * o que for diferente dos últimos enviados (outra categoria e outro tipo de produto).
  * Ex.: entraram 5 aspiradores seguidos → saem espalhados no meio de outros produtos.
  */
-export interface MixItem { id: string; title: string; category?: string | null; marketplace?: string | null }
+export interface MixItem { id: string; title: string; category?: string | null; marketplace?: string | null; price?: number | null }
 
 /** Quantos itens do começo da fila entram na escolha (o resto espera a vez) */
 export const MIX_WINDOW = 30;
@@ -31,14 +31,23 @@ function headWord(t: string): string { return [...words(t)][0] ?? ""; }
  * Escolhe o próximo item. `queue` em ordem de chegada; `recent` = últimos enviados, do mais novo ao mais velho.
  * Prioridade: 1) categoria e tipo diferentes e nada parecido; 2) só nada parecido; 3) o mais antigo.
  */
-export function pickNext<T extends MixItem>(queue: T[], recent: MixItem[]): T | undefined {
+export function pickNext<T extends MixItem>(queue: T[], recent: MixItem[], weight?: (q: T) => number, rng = Math.random): T | undefined {
   const pool = queue.slice(0, MIX_WINDOW);
   if (!pool.length) return undefined;
   const lastCats = recent.slice(0, SAME_CATEGORY_GAP).map((r) => r.category).filter(Boolean);
   const lastHeads = recent.slice(0, SAME_CATEGORY_GAP).map((r) => headWord(r.title));
   const near = recent.slice(0, SIMILAR_GAP);
   const notSimilar = (q: T) => !near.some((r) => similar(r.title, q.title)) && !lastHeads.includes(headWord(q.title));
-  return pool.find((q) => notSimilar(q) && !(q.category && lastCats.includes(q.category)))
-    ?? pool.find(notSimilar)
-    ?? pool[0];
+  const tiers = [pool.filter((q) => notSimilar(q) && !(q.category && lastCats.includes(q.category))), pool.filter(notSimilar), pool];
+  const tier = tiers.find((t) => t.length)!;
+  return weight ? weightedPick(tier.slice(0, PICK_AMONG), weight, rng) : tier[0];
+}
+
+/** Com pesos (cliques por post), sorteia entre os primeiros candidatos: quem converte mais sai mais vezes */
+export const PICK_AMONG = 8;
+function weightedPick<T>(items: T[], weight: (q: T) => number, rng: () => number): T {
+  const ws = items.map((q) => Math.max(0.05, weight(q) || 1));
+  let r = rng() * ws.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < items.length; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
+  return items[items.length - 1];
 }

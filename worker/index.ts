@@ -10,6 +10,9 @@ import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collec
 import { processSearches } from "./search";
 import { MIX_WINDOW, pickNext, SIMILAR_GAP } from "../lib/mix";
 import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
+import { linkForGroup } from "../lib/track";
+import { resolveGeo } from "../lib/geo";
+import { refreshWeights, weightFn } from "../lib/perf";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -80,8 +83,10 @@ async function dispatch() {
       const p = (r as unknown as { offers: { products: P } | null }).offers?.products;
       return { id: String(i), title: p?.title ?? "", category: p?.category, marketplace: p?.marketplace };
     });
+    // pesos da rotina de desempenho: o que o grupo mais clica ganha a vez mais vezes (mesmo ritmo de envio)
+    const weight = await weightFn();
     const choice = pickNext(head.map((h) => ({ id: h.id, title: h.offers?.products?.title ?? "", category: h.offers?.products?.category,
-      marketplace: h.offers?.products?.marketplace })), recent);
+      marketplace: h.offers?.products?.marketplace, price: h.offers?.price })), recent, weight);
     const item = head.find((h) => h.id === choice?.id) ?? head[0];
 
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
@@ -101,9 +106,11 @@ async function dispatch() {
         .eq("offer_id", offer.id).eq("group_id", g.id).eq("status", "ok");
       if (already) continue;
       try {
-        if (g.channel === "whatsapp") await sendWhatsApp(g.external_id, offer.post_text, photo);
-        else await sendTelegram(g.external_id, offer.post_text, photo);
-        await db.from("sends").insert({ offer_id: offer.id, group_id: g.id });
+        const text = linkForGroup(offer.post_text, g.num); // link com o número do grupo: sabe de onde veio o clique
+        let waId: string | undefined;
+        if (g.channel === "whatsapp") waId = await sendWhatsApp(g.external_id, text, photo);
+        else await sendTelegram(g.external_id, text, photo);
+        await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, wa_msg_id: waId ?? null });
       } catch (e) {
         await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, status: "error", error: (e as Error).message });
         await alert(`Falha ao enviar para ${g.name}: ${(e as Error).message}`, "error");
@@ -188,6 +195,9 @@ every("* * * * *", "dispatch", dispatch);
 every("* * * * *", "campanhas", sendCampaigns);
 every("*/2 * * * *", "fotos", prepImages);
 every("*/2 * * * *", "amazon", processManualLinks);
+every("*/10 * * * *", "cidades", resolveGeo);
+every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
+refreshWeights().catch((e) => log("desempenho", e));
 // buscas da tela /busca: Shopee aqui (API); Mercado Livre no PC (npm run ml:buscas)
 every("* * * * *", "buscas", async () => {
   if (shopeeEnabled()) await processSearches("shopee");
