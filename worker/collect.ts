@@ -1,4 +1,4 @@
-import { db } from "../lib/db";
+import { db, type RawOffer } from "../lib/db";
 import { ingest, type Ingested } from "../lib/pipeline";
 import { keywordsForRound, nicheFor, type Settings } from "../lib/settings";
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
@@ -31,11 +31,27 @@ export async function collectShopeeAll(cfg: Settings): Promise<Ingested[]> {
   return approved;
 }
 
+/** Páginas das ofertas do dia em rodízio: 1 página por coleta, volta ao início a cada ML_PAGES coletas */
+const ML_PAGES = 20;
+export const mlPageForRound = (now = Date.now()) => (Math.floor(now / (30 * 60e3)) % ML_PAGES) + 1;
+
+/** Produtos do ML já avaliados nas últimas 12 h: seriam barrados de novo (repetição/falso desconto), então nem abre */
+async function recentlySeenMl(offers: RawOffer[]): Promise<Set<string>> {
+  if (!offers.length) return new Set();
+  const { data: prods } = await db.from("products").select("id,external_id")
+    .eq("marketplace", "mercadolivre").in("external_id", offers.map((o) => o.externalId));
+  if (!prods?.length) return new Set();
+  const { data: recent } = await db.from("offers").select("product_id")
+    .in("product_id", prods.map((p) => p.id)).gte("created_at", new Date(Date.now() - 12 * 3600e3).toISOString());
+  const ids = new Set((recent || []).map((r) => r.product_id));
+  return new Set(prods.filter((p) => ids.has(p.id)).map((p) => p.external_id as string));
+}
+
 /** Mercado Livre: robô com a sessão logada; devolve as aprovadas já com link de afiliado */
 export async function collectMl(cfg: Settings): Promise<{ approved: Ingested[]; captcha: boolean }> {
   const approved: Ingested[] = [];
   try {
-    const mlOffers = await collectMercadoLivre(8);
+    const mlOffers = await collectMercadoLivre(8, mlPageForRound(), recentlySeenMl);
     const passed: Ingested[] = [];
     for (const o of mlOffers) {
       o.category ??= nicheFor(o.title, cfg.nicheKeywords);

@@ -148,12 +148,21 @@ function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean 
   });
 }
 
-export async function collectMercadoLivre(limit = 8): Promise<RawOffer[]> {
+/**
+ * Ofertas do dia, página `pageNo` (cada coleta abre uma página diferente, para variar os produtos).
+ * `skip` descarta produtos já conhecidos ANTES de abrir a página do vendedor (economiza visitas ao ML).
+ */
+export async function collectMercadoLivre(
+  limit = 8, pageNo = 1, skip?: (offers: RawOffer[]) => Promise<Set<string>>,
+): Promise<RawOffer[]> {
   return withContext(async (ctx) => {
     const page = await ctx.newPage();
-    await page.goto("https://www.mercadolivre.com.br/ofertas", { waitUntil: "domcontentloaded" });
+    const url = `https://www.mercadolivre.com.br/ofertas${pageNo > 1 ? `?page=${pageNo}` : ""}`;
+    await page.goto(url, { waitUntil: "domcontentloaded" });
     checkCaptcha(page.url());
-    const offers = cardsToOffers(await readCards(page), limit);
+    let offers = cardsToOffers(await readCards(page), 60);
+    if (skip) { const known = await skip(offers); offers = offers.filter((o) => !known.has(o.externalId)); }
+    offers = offers.slice(0, limit);
     for (const offer of offers) if (!offer.seller.isOfficial) await enrichSeller(ctx, offer);
     return offers;
   });
