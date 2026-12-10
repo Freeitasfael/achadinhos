@@ -7,6 +7,7 @@ import { shopeeEnabled } from "./collectors/shopee";
 import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
+import { processSearches } from "./search";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -108,6 +109,11 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
 if (process.env.COLLECT !== "0") every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
 every("*/2 * * * *", "amazon", processManualLinks);
+// buscas da tela /busca: Shopee aqui (API); Mercado Livre no PC (npm run ml:buscas)
+every("* * * * *", "buscas", async () => {
+  if (shopeeEnabled()) await processSearches("shopee");
+  if (mlCollectHere()) await processSearches("mercadolivre");
+});
 
 if (prepareMlSession()) log("sessão do ML copiada do Secret File");
 // WhatsApp interno (Baileys) quando não há Evolution configurada

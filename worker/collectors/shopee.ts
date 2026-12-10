@@ -65,9 +65,9 @@ export function discountFraction(rate: number | string | null | undefined): numb
 }
 
 /** sortType do productOfferV2: 1 relevância, 2 mais vendidos, 3 maior preço, 4 menor preço, 5 comissão */
-export async function collectShopee(keyword: string, limit = 15, niche?: string): Promise<RawOffer[]> {
+export async function collectShopee(keyword: string, limit = 15, niche?: string, sortType = 2): Promise<RawOffer[]> {
   const data = await gql<{ productOfferV2: { nodes: Node[] } }>(
-    `{ productOfferV2(keyword: ${JSON.stringify(keyword)}, sortType: 2, page: 1, limit: ${Math.min(50, Math.max(1, limit))}) {
+    `{ productOfferV2(keyword: ${JSON.stringify(keyword)}, sortType: ${sortType}, page: 1, limit: ${Math.min(50, Math.max(1, limit))}) {
       nodes { itemId productName imageUrl productLink offerLink priceMin priceMax priceDiscountRate
               ratingStar sales shopId shopName shopType commissionRate }
       pageInfo { page limit hasNextPage } } }`

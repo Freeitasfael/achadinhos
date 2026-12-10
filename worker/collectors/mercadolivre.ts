@@ -98,60 +98,103 @@ interface Card {
   priceLabel?: string; prevLabel?: string; a11y: string;
 }
 
+/** Lê os cards "poly-card" da página (ofertas do dia e resultado de busca usam o mesmo componente) */
+async function readCards(page: import("playwright").Page): Promise<Card[]> {
+  await page.waitForSelector(".poly-card", { timeout: 20000 }).catch(() => {});
+  await jitter(2000, 4000);
+  return page.$$eval(".poly-card", (els) =>
+    els.map((card) => {
+      const a = card.querySelector<HTMLAnchorElement>("a.poly-component__title, h3 a, a[href*='MLB']");
+      const sellerEl = card.querySelector(".poly-component__seller");
+      return {
+        href: a?.href || "",
+        title: a?.textContent?.trim() || "",
+        img: card.querySelector<HTMLImageElement>("img.poly-component__picture, img")?.src,
+        seller: sellerEl?.textContent?.replace(/^s*Pors+/i, "").trim() || undefined,
+        official: !!sellerEl?.querySelector("[aria-label*='oficial' i]") || /loja oficial/i.test(sellerEl?.textContent || ""),
+        priceLabel: card.querySelector(".poly-price__current .andes-money-amount")?.getAttribute("aria-label") || undefined,
+        prevLabel: card.querySelector(".andes-money-amount--previous")?.getAttribute("aria-label") || undefined,
+        a11y: [...card.querySelectorAll(".andes-visually-hidden, .poly-component__review-compacted")]
+          .map((e) => e.textContent || "").join(" "),
+      };
+    })
+  );
+}
+
+/** Card → RawOffer (sem anúncio patrocinado, sem repetidos, só com título e preço) */
+function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean = () => true): RawOffer[] {
+  const seen = new Set<string>();
+  return cards.filter((c) => {
+    if (!isProductUrl(c.href)) return false; // anúncios patrocinados usam link de rastreio (click1…/mclics)
+    const id = mlId(c.href);
+    if (!id || seen.has(id) || !c.title || !c.priceLabel || !keep(c)) return false;
+    seen.add(id); return true;
+  }).slice(0, limit).map((c) => {
+    const price = parseReais(c.priceLabel)!;
+    const list = parseReais(c.prevLabel);
+    const rating = c.a11y.match(/ClassificaS*s+([d.,]+)s+des+5/i)?.[1];
+    return {
+      marketplace: "mercadolivre",
+      externalId: mlId(c.href)!,
+      title: c.title,
+      imageUrl: c.img,
+      url: cleanMlUrl(c.href),
+      price,
+      listPrice: list && list > price ? list : undefined,
+      seller: { externalId: c.seller || "desconhecido", name: c.seller, isOfficial: c.official },
+      productRating: rating ? Number(rating.replace(",", ".")) : undefined,
+      productSales: parseSold(c.a11y),
+    } satisfies RawOffer;
+  });
+}
+
 export async function collectMercadoLivre(limit = 8): Promise<RawOffer[]> {
   return withContext(async (ctx) => {
     const page = await ctx.newPage();
     await page.goto("https://www.mercadolivre.com.br/ofertas", { waitUntil: "domcontentloaded" });
     checkCaptcha(page.url());
-    await page.waitForSelector(".poly-card", { timeout: 20000 }).catch(() => {});
-    await jitter(2000, 4000);
+    const offers = cardsToOffers(await readCards(page), limit);
+    for (const offer of offers) if (!offer.seller.isOfficial) await enrichSeller(ctx, offer);
+    return offers;
+  });
+}
 
-    const cards: Card[] = await page.$$eval(".poly-card", (els) =>
-      els.map((card) => {
-        const a = card.querySelector<HTMLAnchorElement>("a.poly-component__title, h3 a, a[href*='MLB']");
-        const sellerEl = card.querySelector(".poly-component__seller");
-        return {
-          href: a?.href || "",
-          title: a?.textContent?.trim() || "",
-          img: card.querySelector<HTMLImageElement>("img.poly-component__picture, img")?.src,
-          seller: sellerEl?.textContent?.replace(/^\s*Por\s+/i, "").trim() || undefined,
-          official: !!sellerEl?.querySelector("[aria-label*='oficial' i]") || /loja oficial/i.test(sellerEl?.textContent || ""),
-          priceLabel: card.querySelector(".poly-price__current .andes-money-amount")?.getAttribute("aria-label") || undefined,
-          prevLabel: card.querySelector(".andes-money-amount--previous")?.getAttribute("aria-label") || undefined,
-          a11y: [...card.querySelectorAll(".andes-visually-hidden, .poly-component__review-compacted")]
-            .map((e) => e.textContent || "").join(" "),
-        };
-      })
-    );
+/** "Air Fryer 4L" → "air-fryer-4l" (formato da URL de busca do ML) */
+export function mlSearchSlug(query: string): string {
+  return query.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
 
-    const seen = new Set<string>();
-    const picked = cards.filter((c) => {
-      if (!isProductUrl(c.href)) return false; // anúncios patrocinados usam link de rastreio (click1…/mclics)
-      const id = mlId(c.href);
-      if (!id || seen.has(id) || !c.title || !c.priceLabel) return false;
-      seen.add(id); return true;
-    }).slice(0, limit);
+/** todas as palavras da busca aparecem no título (evita acessório barato: busca "iphone 15" → capinha) */
+export function titleMatches(title: string, query: string): boolean {
+  const t = mlSearchSlug(title).split("-");
+  return mlSearchSlug(query).split("-").filter(Boolean).every((w) => t.some((x) => x.startsWith(w)));
+}
 
-    const offers: RawOffer[] = [];
-    for (const c of picked) {
-      const price = parseReais(c.priceLabel)!;
-      const list = parseReais(c.prevLabel);
-      const rating = c.a11y.match(/Classifica\S*\s+([\d.,]+)\s+de\s+5/i)?.[1];
-      const offer: RawOffer = {
-        marketplace: "mercadolivre",
-        externalId: mlId(c.href)!,
-        title: c.title,
-        imageUrl: c.img,
-        url: cleanMlUrl(c.href),
-        price,
-        listPrice: list && list > price ? list : undefined,
-        seller: { externalId: c.seller || "desconhecido", name: c.seller, isOfficial: c.official },
-        productRating: rating ? Number(rating.replace(",", ".")) : undefined,
-        productSales: parseSold(c.a11y),
-      };
-      if (!c.official) await enrichSeller(ctx, offer);
-      offers.push(offer);
-    }
+/** acessório do produto buscado: "Forma De Silicone Para Air Fryer", "Capa compatível com iPhone 15" */
+export function isAccessoryFor(title: string, query: string): boolean {
+  const t = " " + mlSearchSlug(title).replace(/-/g, " ") + " ";
+  const q = mlSearchSlug(query).replace(/-/g, " ");
+  const first = q.split(" ")[0];
+  return [`para ${first}`, `p/ ${first}`, `compativel com ${first}`, `compativel ${first}`, `acessorio`, `acessorios`]
+    .some((p) => t.includes(" " + p));
+}
+
+/**
+ * Busca no ML: pega os resultados mais relevantes (produtos de verdade), tira acessórios e ordena do menor para o maior preço. Lê a reputação dos vendedores que não são loja oficial.
+ * Uma busca = 1 página de resultados + até `limit` páginas de produto (só vendedores não oficiais).
+ */
+export async function searchMercadoLivre(query: string, limit = 12): Promise<RawOffer[]> {
+  const slug = mlSearchSlug(query);
+  if (!slug) return [];
+  return withContext(async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto(`https://lista.mercadolivre.com.br/${slug}_NoIndex_True`, { waitUntil: "domcontentloaded" });
+    checkCaptcha(page.url());
+    const cards = await readCards(page);
+    const offers = cardsToOffers(cards, 50, (c) => titleMatches(c.title, query) && !isAccessoryFor(c.title, query))
+      .sort((a, b) => a.price - b.price).slice(0, limit);
+    for (const offer of offers) if (!offer.seller.isOfficial) await enrichSeller(ctx, offer);
     return offers;
   });
 }
@@ -213,7 +256,7 @@ export async function mlAffiliateLinks(urls: string[]): Promise<Record<string, s
 
     // o botão "Gerar" só habilita com digitação de verdade (fill não dispara o React)
     await input.click();
-    await input.pressSequentially(urls.join("\n"), { delay: 4 });
+    await input.pressSequentially(urls.join("\n"), { delay: 4, timeout: 180_000 }); // 12 links longos passam de 30 s
     await jitter(800, 1600);
     await page.locator("button.links-form__button").click({ timeout: 10000 });
 

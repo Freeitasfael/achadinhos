@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { isAccessoryFor, mlSearchSlug, titleMatches } from "../worker/collectors/mercadolivre";
+
+describe("busca de produtos", () => {
+  it("monta o slug da URL de busca do ML", () => {
+    expect(mlSearchSlug("Air Fryer 5 Litros")).toBe("air-fryer-5-litros");
+    expect(mlSearchSlug("Ração  Gato  10kg!")).toBe("racao-gato-10kg");
+  });
+  it("título precisa ter todas as palavras da busca", () => {
+    expect(titleMatches("Fritadeira Air Fryer Mondial 4L", "air fryer")).toBe(true);
+    expect(titleMatches("Fritadeira Elétrica Mondial", "air fryer")).toBe(false);
+    expect(titleMatches("Ração Golden Gatos Adultos", "ração gato")).toBe(true); // "gato" casa com "gatos"
+  });
+  it("descarta acessório do produto buscado", () => {
+    expect(isAccessoryFor("3 Forma De Silicone Para Air Fryer", "air fryer")).toBe(true);
+    expect(isAccessoryFor("Capa Compatível Com iPhone 15", "iphone 15")).toBe(true);
+    expect(isAccessoryFor("Kit Acessórios Air Fryer", "air fryer")).toBe(true);
+  });
+  it("mantém o produto de verdade", () => {
+    expect(isAccessoryFor("Fritadeira Air Fryer Mondial 4L", "air fryer")).toBe(false);
+    expect(isAccessoryFor("Apple iPhone 15 128GB Preto", "iphone 15")).toBe(false);
+  });
+});
