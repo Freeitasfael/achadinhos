@@ -26,7 +26,6 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-        sync: false
       - key: ML_TAG
         value: freeitasrafa
       - key: ML_STORAGE_STATE
