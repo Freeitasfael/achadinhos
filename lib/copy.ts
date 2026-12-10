@@ -5,7 +5,7 @@ const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", curren
 const STORE = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" } as const;
 
 /** Modelo da chamada com IA (pode trocar por COPY_MODEL no .env / Render) */
-const COPY_MODEL = process.env.COPY_MODEL || "claude-opus-5-5";
+const COPY_MODEL = process.env.COPY_MODEL || "claude-haiku-5-5"; // o mais barato (escolha do dono)
 
 /**
  * Texto do post. Preço, loja, frete e link são SEMPRE do template (a IA não mexe neles).
@@ -31,7 +31,7 @@ export async function buildPost(o: RawOffer, link: string): Promise<string> {
 /** Regras da chamada: até 2 linhas, curta, sem preço, número de desconto, link ou exagero */
 export function validHeadline(t: string): boolean {
   const lines = t.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (!lines.length || lines.length > 2 || t.length > 160) return false;
+  if (!lines.length || lines.length > 2 || t.length > 160 || lines.some((l) => l.length > 80)) return false;
   if (/r\$|\d+\s*%|https?:|www\.|imperd[ií]vel|corre+|[úu]ltimas unidades|frete|cupom/i.test(t)) return false;
   return true;
 }
@@ -49,10 +49,15 @@ async function aiHeadline(o: RawOffer): Promise<string | null> {
       messages: [{
         role: "user",
         content: `Você escreve posts de um grupo de ofertas no WhatsApp (Brasil). Escreva SÓ a chamada do post, em português do Brasil:
-- no máximo 2 linhas curtas, tom leve e direto, 1 emoji no início;
-- destaque o benefício ou a dor que o produto resolve, depois o nome limpo do produto (sem o título gigante da loja);
+- exatamente 2 linhas curtas, tom leve, animado e direto;
+- linha 1: 1 emoji + o benefício ou a dor que o produto resolve (até 10 palavras);
+- linha 2: o nome limpo do produto, com marca e modelo se tiver (até 8 palavras, sem o título gigante da loja);
 - não cite preço, desconto, frete, cupom nem link; não invente características; sem "imperdível", "corre" ou exagero.
-Responda só com a chamada.
+Exemplo:
+🌬️ Calorão não tem vez com ventinho forte direto pra você!
+Ventilador de Coluna WAP Flow Turbo 50 cm
+
+Responda só com as 2 linhas.
 
 Produto: ${o.title}`,
       }],

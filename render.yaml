@@ -40,8 +40,14 @@ services:
         sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: ANTHROPIC_API_KEY   # texto com IA (Claude Haiku 5.5)
         sync: false
+      - key: COPY_AI
+        value: "on"
+      - key: OPENAI_API_KEY      # fotos com IA (gpt-image-2, qualidade low)
+        sync: false
+      - key: AI_IMAGES
+        value: "on"
       - key: PUBLIC_BASE_URL
         sync: false   # opcional: domínio próprio do link curto /r/. Vazio = usa a URL do Render (RENDER_EXTERNAL_URL)
       - key: MIN_TRUST_SCORE

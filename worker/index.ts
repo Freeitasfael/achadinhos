@@ -9,6 +9,7 @@ import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/a
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
 import { processSearches } from "./search";
 import { MIX_WINDOW, pickNext, SIMILAR_GAP } from "../lib/mix";
+import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -92,6 +93,7 @@ async function dispatch() {
     if (!claimed?.length) continue; // outra cópia já pegou esta vez
 
     const offer = item.offers; const product = offer.products;
+    const photo = offer.ai_image_url || product.image_url; // foto da IA se já estiver pronta
     for (const qg of q.queue_groups) {
       const g = qg.groups; if (!g?.active) continue;
       // segunda trava: esta oferta já foi enviada para este grupo? então não repete
@@ -99,8 +101,8 @@ async function dispatch() {
         .eq("offer_id", offer.id).eq("group_id", g.id).eq("status", "ok");
       if (already) continue;
       try {
-        if (g.channel === "whatsapp") await sendWhatsApp(g.external_id, offer.post_text, product.image_url);
-        else await sendTelegram(g.external_id, offer.post_text, product.image_url);
+        if (g.channel === "whatsapp") await sendWhatsApp(g.external_id, offer.post_text, photo);
+        else await sendTelegram(g.external_id, offer.post_text, photo);
         await db.from("sends").insert({ offer_id: offer.id, group_id: g.id });
       } catch (e) {
         await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, status: "error", error: (e as Error).message });
@@ -146,6 +148,30 @@ async function sendCampaigns() {
   }
 }
 
+/**
+ * Fotos com IA: prepara antes da hora de enviar, para o envio não esperar.
+ * Pega os primeiros da fila (a janela onde o envio escolhe) que ainda não têm foto; até 3 por rodada.
+ */
+async function prepImages() {
+  if (!aiImagesEnabled() || (await getSettings()).paused) return;
+  // só a janela de onde o envio escolhe: não gasta com produto que ainda vai demorar (ou nunca sair)
+  const { data } = await db.from("queue_items").select("offers(id, ai_image_status, products(title, image_url, category))")
+    .order("created_at").limit(MIX_WINDOW);
+  type O = { id: string; ai_image_status: string | null; products: { title: string; image_url: string | null; category: string | null } | null };
+  const todo = ((data || []) as unknown as { offers: O | null }[]).filter((r) => r.offers && !r.offers.ai_image_status).slice(0, 3);
+  for (const row of todo as { offers: O }[]) {
+    const o = row.offers, p = o.products;
+    if (!p?.image_url) { await db.from("offers").update({ ai_image_status: "skip" }).eq("id", o.id); continue; }
+    try {
+      const url = await makePostImage(o.id, p.image_url, p.title, p.category);
+      await db.from("offers").update({ ai_image_url: url, ai_image_status: "ok" }).eq("id", o.id);
+    } catch (e) {
+      await db.from("offers").update({ ai_image_status: "error" }).eq("id", o.id);
+      log("foto IA", (e as Error).message);
+    }
+  }
+}
+
 /** Roda uma tarefa sem sobrepor a execução anterior */
 function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
@@ -160,6 +186,7 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
 if (process.env.COLLECT !== "0") every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
 every("* * * * *", "campanhas", sendCampaigns);
+every("*/2 * * * *", "fotos", prepImages);
 every("*/2 * * * *", "amazon", processManualLinks);
 // buscas da tela /busca: Shopee aqui (API); Mercado Livre no PC (npm run ml:buscas)
 every("* * * * *", "buscas", async () => {
@@ -173,4 +200,4 @@ if (!process.env.EVOLUTION_URL) {
   const { startWhatsApp } = await import("../lib/whatsapp");
   startWhatsApp().catch((e) => log("whatsapp", e));
 }
-log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlCollectHere()} amazon:${amazonEnabled()}`);
+log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlCollectHere()} amazon:${amazonEnabled()} fotosIA:${aiImagesEnabled()}`);

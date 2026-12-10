@@ -13,3 +13,9 @@ describe("chamada da IA", () => {
     expect(validHeadline("x".repeat(200))).toBe(false);
   });
 });
+
+describe("chamada da IA: tamanho das linhas", () => {
+  it("recusa linha única longa demais", () => {
+    expect(validHeadline("🎧 Chega de fio embolado e áudio fraco nas partidas: fone gamer com microfone e som estéreo com graves marcantes, conexão Tipo-C.")).toBe(false);
+  });
+});
