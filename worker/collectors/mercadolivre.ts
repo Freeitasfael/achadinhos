@@ -206,6 +206,7 @@ export async function collectMercadoLivre(
       for (const o of picked) { o.category = niche; seen.add(o.externalId); offers.push(o); }
     }
     for (const offer of offers) if (!offer.seller.isOfficial) await enrichSeller(ctx, offer);
+    await fillCommissions(ctx, offers);
     return offers;
   });
 }
@@ -246,8 +247,40 @@ export async function searchMercadoLivre(query: string, limit = 12): Promise<Raw
     const offers = cardsToOffers(cards, 50, (c) => titleMatches(c.title, query) && !isAccessoryFor(c.title, query))
       .sort((a, b) => a.price - b.price).slice(0, limit);
     for (const offer of offers) if (!offer.seller.isOfficial) await enrichSeller(ctx, offer);
+    await fillCommissions(ctx, offers);
     return offers;
   });
+}
+
+/** id do anúncio (não do catálogo): ?pdp_filters=item_id:MLB123 ou /MLB-123 fora de /p/ */
+export function mlItemId(url: string): string | undefined {
+  const f = decodeURIComponent(url).match(/item_id:(MLB\d+)/)?.[1];
+  if (f) return f;
+  try {
+    const u = new URL(url);
+    if (/\/p\/MLB\d+/.test(u.pathname)) return undefined;
+    return u.pathname.match(/MLB-?(\d+)/)?.[1]?.replace(/^/, "MLB");
+  } catch { return undefined; }
+}
+
+/**
+ * % de comissão de quem ficou sem (loja oficial não tem a página aberta): 1 pedido pequeno por produto,
+ * o mesmo que a página do produto faz para mostrar "GANHOS X%". Liberado pelo usuário em 10/12/2026.
+ */
+async function fillCommissions(ctx: BrowserContext, offers: RawOffer[]) {
+  for (const o of offers) {
+    if (o.commissionRate) continue;
+    const id = mlItemId(o.url);
+    if (!id) continue;
+    await jitter(1500, 3500);
+    try {
+      const r = await ctx.request.get(`https://www.mercadolivre.com.br/affiliate-program/api/meliconnect/commissions?itemId=${id}`,
+        { headers: { referer: o.url, accept: "application/json" }, timeout: 10000 });
+      if (!r.ok()) continue;
+      const pct = Number((await r.json())?.percentage);
+      if (pct > 0 && pct <= 60) o.commissionRate = pct / 100;
+    } catch { /* sem a %: usa a padrão */ }
+  }
 }
 
 /** "GANHOS 5%" / "GANHOS EXTRA 12,5%" (barra de afiliado da página do produto) → 5 / 12.5 */

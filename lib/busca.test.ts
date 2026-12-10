@@ -22,7 +22,7 @@ describe("busca de produtos", () => {
   });
 });
 
-import { commissionPct, similarTitles } from "../worker/collectors/mercadolivre";
+import { commissionPct, mlItemId, similarTitles } from "../worker/collectors/mercadolivre";
 describe("variedade nas buscas da coleta", () => {
   it("reconhece títulos quase iguais", () => {
     expect(similarTitles("Capa Capinha + Película Tela 3d Para Motorola", "Capa Capinha Aveludada + Película Para Motorola")).toBe(true);
@@ -38,5 +38,13 @@ describe("comissão do ML na página do produto", () => {
     expect(commissionPct(" GANHOS 5% Compartilhar ")).toBe(5);
     expect(commissionPct("GANHOS EXTRA 12,5%")).toBe(12.5);
     expect(commissionPct("Compartilhar")).toBeUndefined();
+  });
+});
+
+describe("id do anúncio do ML", () => {
+  it("pega do filtro do deal ou do link do anúncio; catálogo sozinho não serve", () => {
+    expect(mlItemId("https://www.mercadolivre.com.br/monitor/p/MLB47900489?pdp_filters=item_id%3AMLB5350127318")).toBe("MLB5350127318");
+    expect(mlItemId("https://produto.mercadolivre.com.br/MLB-1234567-fone-bluetooth")).toBe("MLB1234567");
+    expect(mlItemId("https://www.mercadolivre.com.br/monitor/p/MLB47900489")).toBeUndefined();
   });
 });
