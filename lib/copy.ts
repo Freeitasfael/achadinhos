@@ -36,9 +36,35 @@ export function validHeadline(t: string): boolean {
   return true;
 }
 
+export const copyAiEnabled = () => process.env.COPY_AI === "on" && !!process.env.ANTHROPIC_API_KEY;
+
+/** Post no formato antigo: 1ª linha "🔥 título" seguida de linha em branco */
+export function isOldHeadline(text: string): boolean {
+  const [l1, l2] = text.split("\n");
+  return l1.startsWith("🔥 ") && (l2 ?? "").trim() === "";
+}
+
+/** Troca só a chamada (o bloco antes da 1ª linha em branco); preço, loja e link continuam iguais */
+export function replaceHeadline(text: string, headline: string): string {
+  const i = text.indexOf("\n\n");
+  return i < 0 ? text : headline + text.slice(i);
+}
+
+/** Reescreve a chamada de um post antigo com a IA. null = não deu (fica como está) */
+export async function refreshHeadline(text: string, title: string): Promise<string | null> {
+  if (!isOldHeadline(text)) return null;
+  const h = await aiHeadline({ title } as RawOffer);
+  return h ? replaceHeadline(text, h) : null;
+}
+
 let client: Anthropic | null = null;
 
+/** Até 2 tentativas: se a 1ª sair fora das regras, pede de novo */
 async function aiHeadline(o: RawOffer): Promise<string | null> {
+  return (await aiHeadlineOnce(o)) ?? (await aiHeadlineOnce(o));
+}
+
+async function aiHeadlineOnce(o: RawOffer): Promise<string | null> {
   if (process.env.COPY_AI !== "on" || !process.env.ANTHROPIC_API_KEY) return null;
   client ??= new Anthropic();
   try {
@@ -49,7 +75,7 @@ async function aiHeadline(o: RawOffer): Promise<string | null> {
       messages: [{
         role: "user",
         content: `Você escreve posts de um grupo de ofertas no WhatsApp (Brasil). Escreva SÓ a chamada do post, em português do Brasil:
-- exatamente 2 linhas curtas, tom leve, animado e direto;
+- exatamente 2 linhas curtas, tom leve, animado e direto, frase natural do jeito que uma pessoa falaria (tem que fazer sentido);
 - linha 1: 1 emoji + o benefício ou a dor que o produto resolve (até 10 palavras);
 - linha 2: o nome limpo do produto, com marca e modelo se tiver (até 8 palavras, sem o título gigante da loja);
 - não cite preço, desconto, frete, cupom nem link; não invente características; sem "imperdível", "corre" ou exagero.

@@ -11,6 +11,7 @@ import { processSearches } from "./search";
 import { MIX_WINDOW, pickNext, SIMILAR_GAP } from "../lib/mix";
 import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
 import { linkForGroup } from "../lib/track";
+import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
 import { resolveGeo } from "../lib/geo";
 import { refreshWeights, weightFn } from "../lib/perf";
 
@@ -179,6 +180,21 @@ async function prepImages() {
   }
 }
 
+/** Chamada com IA nos próximos da fila que ainda estão no formato antigo (5 por vez, a cada 2 min) */
+async function prepTexts() {
+  if (!copyAiEnabled() || (await getSettings()).paused) return;
+  const { data } = await db.from("queue_items").select("offers(id, post_text, ai_text_status, products(title))")
+    .order("created_at").limit(MIX_WINDOW);
+  type O = { id: string; post_text: string | null; ai_text_status: string | null; products: { title: string } | null };
+  const todo = ((data || []) as unknown as { offers: O | null }[]).map((r) => r.offers)
+    .filter((o): o is O => !!o && !o.ai_text_status).slice(0, 5);
+  for (const o of todo) {
+    if (!o.post_text || !o.products || !isOldHeadline(o.post_text)) { await db.from("offers").update({ ai_text_status: "skip" }).eq("id", o.id); continue; }
+    const text = await refreshHeadline(o.post_text, o.products.title);
+    await db.from("offers").update(text ? { post_text: text, ai_text_status: "ok" } : { ai_text_status: "error" }).eq("id", o.id);
+  }
+}
+
 /** Roda uma tarefa sem sobrepor a execução anterior */
 function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
@@ -194,6 +210,7 @@ if (process.env.COLLECT !== "0") every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
 every("* * * * *", "campanhas", sendCampaigns);
 every("*/2 * * * *", "fotos", prepImages);
+every("*/2 * * * *", "textos", prepTexts);
 every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
 every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
@@ -210,4 +227,4 @@ if (!process.env.EVOLUTION_URL) {
   const { startWhatsApp } = await import("../lib/whatsapp");
   startWhatsApp().catch((e) => log("whatsapp", e));
 }
-log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlCollectHere()} amazon:${amazonEnabled()} fotosIA:${aiImagesEnabled()}`);
+log(`worker no ar — coleta:${process.env.COLLECT !== "0"} shopee:${shopeeEnabled()} ml:${mlCollectHere()} amazon:${amazonEnabled()} fotosIA:${aiImagesEnabled()} textoIA:${copyAiEnabled()}`);
