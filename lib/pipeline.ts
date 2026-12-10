@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cleanSeasonalTitle } from "./season";
 import { db, type RawOffer } from "./db";
 import { scoreOffer, type TrustResult } from "./trust";
 import { buildPost } from "./copy";
@@ -89,8 +90,10 @@ export async function enqueue(items: Ingested[]) {
   const { data: queues } = await db.from("queues").select("*").eq("active", true);
   for (const it of items) {
     if (it.status !== "approved" || !it.raw.affiliateUrl) continue;
-    const link = await shortLink(it.offer.id, it.raw.affiliateUrl, it.raw.title);
-    const text = await buildPost(it.raw, link);
+    // título sem datas fora de época ("Presente Dia dos Pais" em dezembro)
+    const raw = { ...it.raw, title: cleanSeasonalTitle(it.raw.title) };
+    const link = await shortLink(it.offer.id, raw.affiliateUrl!, raw.title);
+    const text = await buildPost(raw, link);
     await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer.id);
     const targets = (queues || []).filter((q) => !q.niche || q.niche === it.raw.category);
     for (const q of targets) await db.from("queue_items").insert({ queue_id: q.id, offer_id: it.offer.id });

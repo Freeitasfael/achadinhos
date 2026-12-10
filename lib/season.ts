@@ -71,3 +71,40 @@ export function mixedKeywords(niche: [string, string][], round: number, n: numbe
   const seen = new Set<string>();
   return picked.filter(([, k]) => !seen.has(k) && seen.add(k));
 }
+
+/** Datas que vendedores colocam no título; só ficam no post se a data estiver na época */
+const TITLE_DATES: { theme: string; re: RegExp }[] = [
+  { theme: "pais", re: /dia\s+dos\s+pais/i },
+  { theme: "maes", re: /dia\s+das\s+m[ãa]es/i },
+  { theme: "namorados", re: /dia\s+dos\s+namorados/i },
+  { theme: "criancas", re: /dia\s+das\s+crian[çc]as/i },
+  { theme: "pascoa", re: /p[áa]scoa/i },
+  { theme: "natal", re: /\bnatal(ino|ina)?\b/i },
+  { theme: "blackfriday", re: /black\s*friday/i },
+  { theme: "carnaval", re: /carnaval/i },
+  { theme: "aulas", re: /volta\s+[àa]s\s+aulas/i },
+];
+
+/**
+ * Tira do título menções a datas fora de época ("Presente para o Dia dos Pais" em dezembro).
+ * Corta o trecho entre separadores (. , - | /) que contém a data; se a data for o produto em si
+ * (ex.: "Ovo de Páscoa"), só some quando o trecho não é o título inteiro.
+ */
+export function cleanSeasonalTitle(title: string, date = new Date()): string {
+  const active = new Set(activeThemes(date).map((t) => t.id));
+  const parts = title.split(/(\s*[.,|/]\s+|\s+[-–]\s+)/);
+  const keep: string[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const seg = parts[i];
+    const off = TITLE_DATES.some((d) => !active.has(d.theme) && d.re.test(seg));
+    if (off && parts.length > 1) continue;
+    if (keep.length) keep.push(parts[i - 1] ?? " ");
+    keep.push(seg);
+  }
+  let out = keep.join("").replace(/^\s*[.,|/–-]\s*/, "").trim();
+  // sobrou "para o Dia dos Pais" no meio de um trecho só: remove a expressão
+  for (const d of TITLE_DATES) if (!active.has(d.theme)) {
+    out = out.replace(new RegExp(`\\s*(presente\\s+)?(para|pro|p\\/)?\\s*(o|a)?\\s*${d.re.source}`, "i"), "").trim();
+  }
+  return out.replace(/[\s.,|/–-]+$/, "") || title;
+}

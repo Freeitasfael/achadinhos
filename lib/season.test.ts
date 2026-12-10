@@ -35,3 +35,20 @@ describe("mistura da coleta", () => {
     expect(mixedKeywords(niche, 0, 8, at("2026-12-10"))).not.toEqual(mixedKeywords(niche, 1, 8, at("2026-12-10")));
   });
 });
+
+import { cleanSeasonalTitle } from "./season";
+describe("título sem data fora de época", () => {
+  const dez = new Date("2026-12-10T15:00:00Z"), ago = new Date("2026-08-01T15:00:00Z");
+  it("tira Dia dos Pais em dezembro", () => {
+    expect(cleanSeasonalTitle("Chinelo Bandeirinha Original Sandalia De Dedo Unissex Verão. Presente para o Dia dos Pais", dez))
+      .toBe("Chinelo Bandeirinha Original Sandalia De Dedo Unissex Verão");
+    expect(cleanSeasonalTitle("Carteira Masculina Couro Presente Dia dos Pais", dez)).toBe("Carteira Masculina Couro");
+  });
+  it("mantém na época certa", () => {
+    expect(cleanSeasonalTitle("Carteira Masculina Couro - Presente Dia dos Pais", ago)).toContain("Dia dos Pais");
+    expect(cleanSeasonalTitle("Pisca Pisca Natal 100 Leds", dez)).toContain("Natal");
+  });
+  it("não mexe em título sem data", () => {
+    expect(cleanSeasonalTitle("Fone Bluetooth JBL Tune 520", dez)).toBe("Fone Bluetooth JBL Tune 520");
+  });
+});
