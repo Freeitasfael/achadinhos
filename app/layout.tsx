@@ -5,8 +5,10 @@ export const metadata = { title: "Achadinhos" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR"><body>
-      <Nav showLogout={authEnabled()} />
-      <main>{children}</main>
+      <div className="shell">
+        <Nav showLogout={authEnabled()} />
+        <main>{children}</main>
+      </div>
     </body></html>
   );
 }

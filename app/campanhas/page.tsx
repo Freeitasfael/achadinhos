@@ -42,6 +42,11 @@ async function setStatus(form: FormData) {
   revalidatePath("/campanhas");
 }
 
+// botão com formAction não pode ter name/value (o Next troca o name), então cada ação fixa o destino
+async function approve(form: FormData) { "use server"; form.set("to", "approved"); await setStatus(form); }
+async function cancel(form: FormData) { "use server"; form.set("to", "canceled"); await setStatus(form); }
+async function toDraft(form: FormData) { "use server"; form.set("to", "draft"); await setStatus(form); }
+
 export default async function Campanhas() {
   const { data: rows } = await db.from("campaigns").select("*").order("send_at").limit(60);
   const themes = activeThemes().map((t) => t.name).join(", ") || "nenhum tema agora";
@@ -70,9 +75,9 @@ export default async function Campanhas() {
           {c.error && <p className="bad" style={{ margin: 0 }}>{c.error}</p>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {["draft", "approved", "canceled", "error"].includes(c.status) && <button>Salvar texto e horário</button>}
-            {c.status === "draft" && <button className="primary" formAction={setStatus} name="to" value="approved">✅ Aprovar</button>}
-            {["draft", "approved"].includes(c.status) && <button formAction={setStatus} name="to" value="canceled">Cancelar</button>}
-            {["canceled", "error", "approved"].includes(c.status) && <button formAction={setStatus} name="to" value="draft">Voltar para rascunho</button>}
+            {c.status === "draft" && <button className="primary" formAction={approve}>✅ Aprovar</button>}
+            {["draft", "approved"].includes(c.status) && <button formAction={cancel}>Cancelar</button>}
+            {["canceled", "error", "approved"].includes(c.status) && <button formAction={toDraft}>Voltar para rascunho</button>}
           </div>
           <p className="mut" style={{ margin: 0 }}>Sai {fmt(c.send_at)}{c.sent_at ? ` · enviada ${fmt(c.sent_at)}` : ""}. Editar o texto volta para rascunho.</p>
         </form>

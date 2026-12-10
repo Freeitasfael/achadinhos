@@ -11,3 +11,7 @@ ml-pausa.txt
 logs/
 scripts/ml-coleta-oculto.vbs
 scripts/ml-buscas-oculto.vbs
+
+# amostras de IA para aprovação (local)
+amostras/
+_amostras.ts

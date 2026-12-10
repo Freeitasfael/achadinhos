@@ -1,16 +1,31 @@
 "use client";
 import { usePathname } from "next/navigation";
 
-/** Menu do painel (escondido na tela de login) */
+const GROUPS: [string, [string, string, string][]][] = [
+  ["Visão geral", [["/", "📊", "Painel"], ["/calendario", "📅", "Calendário"]]],
+  ["Ofertas", [["/fila", "🧺", "Fila de posts"], ["/ofertas", "🛡️", "Avaliadas"], ["/busca", "🔎", "Buscar produto"], ["/amazon", "📦", "Amazon"]]],
+  ["Grupo", [["/campanhas", "📣", "Campanhas"], ["/cupons", "🎟️", "Cupons"], ["/grupos", "👥", "Grupos e filas"], ["/whatsapp", "💬", "WhatsApp"]]],
+  ["Sistema", [["/config", "⚙️", "Configurações"]]],
+];
+
+/** Menu lateral do painel (escondido na tela de login) */
 export default function Nav({ showLogout }: { showLogout: boolean }) {
-  if (usePathname() === "/login") return null;
+  const path = usePathname();
+  if (path === "/login") return null;
   return (
-    <nav>
-      <b>⚡ Achadinhos</b><a href="/">Painel</a><a href="/ofertas">Ofertas</a><a href="/grupos">Grupos e filas</a>
-      <a href="/whatsapp">WhatsApp</a><a href="/busca">Buscar</a><a href="/campanhas">Campanhas</a><a href="/amazon">Amazon</a><a href="/config">Configurações</a>
-      {showLogout && (
-        <form action="/logout" method="post" style={{ marginLeft: "auto" }}><button>Sair</button></form>
-      )}
-    </nav>
+    <aside className="side">
+      <div className="brand"><i>⚡</i>Achadinhos</div>
+      {GROUPS.map(([sec, links]) => (
+        <div key={sec}>
+          <div className="sec">{sec}</div>
+          {links.map(([href, ico, label]) => (
+            <a key={href} href={href} className={(href === "/" ? path === "/" : path.startsWith(href)) ? "on" : ""}>
+              <span>{ico}</span>{label}
+            </a>
+          ))}
+        </div>
+      ))}
+      {showLogout && <form action="/logout" method="post"><button className="ghost">Sair</button></form>}
+    </aside>
   );
 }
