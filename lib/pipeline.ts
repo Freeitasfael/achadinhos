@@ -54,6 +54,7 @@ export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | 
   const { data: offer } = await db.from("offers").insert({
     product_id: product.id, price: o.price, list_price: o.listPrice,
     trust_score: trust.score, trust_reasons: trust.reasons, status,
+    ...(o.commissionRate ? { commission_rate: o.commissionRate } : {}),
   }).select().single();
   if (!offer) return null;
   return { offer, product, raw: o, status, trust };

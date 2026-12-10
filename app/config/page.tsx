@@ -12,8 +12,10 @@ async function saveGeneral(form: FormData) {
   if (!(minScore >= 0 && minScore <= 100)) redirect("/config?erro=" + encodeURIComponent("Score mínimo deve ser de 0 a 100."));
   const nk = parseNicheText(String(form.get("keywords") || ""));
   if (!Object.keys(nk).length) redirect("/config?erro=" + encodeURIComponent("Coloque pelo menos um nicho no formato  nicho: palavra, palavra"));
+  const pct = Number(String(form.get("commission_pct") || "").replace(",", "."));
+  if (!(pct > 0 && pct <= 50)) redirect("/config?erro=" + encodeURIComponent("Comissão padrão deve ser de 0,1 a 50%."));
   const { error } = await db.from("settings")
-    .update({ min_score: minScore, niche_keywords: nk, updated_at: new Date().toISOString() }).eq("id", 1);
+    .update({ min_score: minScore, niche_keywords: nk, default_commission_pct: pct, updated_at: new Date().toISOString() }).eq("id", 1);
   if (error) redirect("/config?erro=" + encodeURIComponent(error.message));
   revalidatePath("/config");
   redirect("/config?ok=1");
@@ -52,6 +54,12 @@ export default async function Config({ searchParams }: { searchParams: Promise<{
           <b>Score antigolpe mínimo</b>
           <div className="mut">Ofertas abaixo disso não vão para a fila. 70 é um bom equilíbrio.</div>
           <input name="min_score" type="number" min={0} max={100} defaultValue={cfg.minScore} style={{ width: 100 }} />
+        </label>
+        <label>
+          <b>Comissão padrão (%)</b>
+          <div className="mut">Quando a fila tem vários produtos do mesmo tipo, fica só o que rende mais comissão (preço × %).
+            A Shopee informa a % de cada produto; para Mercado Livre e Amazon vale este número. Veja o valor certo no portal de afiliados.</div>
+          <input name="commission_pct" type="number" min={0.1} max={50} step="0.1" defaultValue={cfg.defaultCommissionPct} style={{ width: 100 }} />
         </label>
         <label>
           <b>Palavras-chave por nicho</b>

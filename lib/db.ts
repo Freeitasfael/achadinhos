@@ -35,4 +35,5 @@ export interface RawOffer {
   productSales?: number;
   freeShipping?: boolean;   // frete grátis (ML: card; Shopee: não informado pela API)
   full?: boolean;           // ML Full (entrega rápida pelo ML)
+  commissionRate?: number;  // fração (0.07 = 7%); Shopee informa na API, ML/Amazon não
 }

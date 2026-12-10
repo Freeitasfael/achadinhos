@@ -106,6 +106,7 @@ export async function collectShopee(keyword: string, limit = 15, niche?: string,
       },
       productRating: Number(n.ratingStar) || undefined,
       productSales: n.sales,
+      commissionRate: discountFraction(n.commissionRate) || undefined,
     } satisfies RawOffer;
   });
 }

@@ -14,6 +14,7 @@ import { linkForGroup } from "../lib/track";
 import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
 import { resolveGeo } from "../lib/geo";
 import { refreshWeights, weightFn } from "../lib/perf";
+import { findDuplicates, type DedupeItem } from "../lib/dedupe";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -195,6 +196,42 @@ async function prepTexts() {
   }
 }
 
+/**
+ * Filtro de "mais do mesmo": na fila, produtos do mesmo tipo (6 parafusadeiras) viram 1, o que rende mais comissão.
+ * Os outros saem da fila (como no botão "Tirar da fila"), com o motivo anotado. Amazon colada e post com horário ficam.
+ */
+async function dedupeQueue() {
+  const cfg = await getSettings();
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("queue_items")
+      .select("offer_id, scheduled_for, offers!inner(price, commission_rate, trust_score, trust_reasons, created_at, status, products(title, marketplace))")
+      .eq("offers.status", "queued").range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  const byOffer = new Map<string, DedupeItem & { reasons: string[] }>();
+  for (const r of rows) {
+    const o = r.offers, p = o?.products;
+    if (!p?.title) continue;
+    const prev = byOffer.get(r.offer_id);
+    byOffer.set(r.offer_id, {
+      offerId: r.offer_id, title: p.title, marketplace: p.marketplace, price: Number(o.price),
+      commissionRate: o.commission_rate == null ? null : Number(o.commission_rate), trust: o.trust_score, createdAt: o.created_at,
+      locked: !!prev?.locked || p.marketplace === "amazon" || !!r.scheduled_for,
+      reasons: Array.isArray(o.trust_reasons) ? o.trust_reasons : [],
+    });
+  }
+  const dups = findDuplicates([...byOffer.values()], cfg.defaultCommissionPct / 100);
+  for (const { loser, winner } of dups) {
+    const reasons = [...(byOffer.get(loser.offerId)?.reasons ?? []), `parecido com outro da fila que rende mais comissão: ${winner.title.slice(0, 60)}`];
+    await db.from("queue_items").delete().eq("offer_id", loser.offerId);
+    await db.from("offers").update({ status: "rejected", trust_reasons: reasons }).eq("id", loser.offerId);
+  }
+  if (dups.length) log(`fila: ${dups.length} produtos parecidos saíram (ficou o de mais comissão)`);
+}
+
 /** Roda uma tarefa sem sobrepor a execução anterior */
 function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
@@ -213,6 +250,7 @@ every("*/2 * * * *", "fotos", prepImages);
 every("*/2 * * * *", "textos", prepTexts);
 every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
+every("5,35 * * * *", "parecidos", dedupeQueue); // logo depois de cada coleta
 every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
 refreshWeights().catch((e) => log("desempenho", e));
 // buscas da tela /busca: Shopee aqui (API); Mercado Livre no PC (npm run ml:buscas)
