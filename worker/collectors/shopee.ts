@@ -30,7 +30,7 @@ const ERRORS: Record<number, string> = {
   11001: "parâmetro inválido",
 };
 
-async function gql<T>(query: string): Promise<T> {
+async function gqlOnce<T>(query: string): Promise<T> {
   const appId = process.env.SHOPEE_APP_ID!;
   const secret = process.env.SHOPEE_SECRET!;
   const payload = JSON.stringify({ query });
@@ -44,9 +44,21 @@ async function gql<T>(query: string): Promise<T> {
   if (json.errors?.length) {
     const e = json.errors[0];
     const code: number | undefined = e.extensions?.code;
-    throw new ShopeeError(`Shopee ${code ?? ""} ${code && ERRORS[code] ? ERRORS[code] : e.message}`.trim(), code);
+    throw new ShopeeError(`Shopee ${code ?? ""} ${code && ERRORS[code] ? `${ERRORS[code]} (${e.message})` : e.message}`.trim(), code);
   }
   return json.data as T;
+}
+
+/** erro interno (10000) e limite (10030) costumam ser passageiros: tenta de novo com espera crescente */
+async function gql<T>(query: string): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await gqlOnce<T>(query); }
+    catch (e) {
+      const code = (e as ShopeeError).code;
+      if (attempt >= 3 || (code !== 10000 && code !== 10030)) throw e;
+      await new Promise((r) => setTimeout(r, attempt * 5000 + Math.random() * 3000));
+    }
+  }
 }
 
 export const shopeeEnabled = () => !!(process.env.SHOPEE_APP_ID && process.env.SHOPEE_SECRET);

@@ -27,6 +27,7 @@ export async function collectShopeeAll(cfg: Settings): Promise<Ingested[]> {
         const r = await ingest(o, cfg.minScore); if (r?.status === "approved") approved.push(r);
       }
     } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
+    await new Promise((r) => setTimeout(r, 2000 + Math.random() * 2000)); // espaço entre buscas (a API reclama de chamadas coladas)
   }
   return approved;
 }
