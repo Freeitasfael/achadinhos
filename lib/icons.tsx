@@ -16,6 +16,8 @@ const P: Record<string, string> = {
   clique: "M9 3v2M4.2 5.2l1.4 1.4M3 10h2M9 9l11 4-5 2-2 5-4-11Z",
   alerta: "M12 9v4M12 17h.01M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",
   seta: "M5 12h14M13 6l6 6-6 6",
+  alvo: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 12h.01",
+  pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-1a7 7 0 0 1 16 0v1",
 };
 export type IconName = keyof typeof P;
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

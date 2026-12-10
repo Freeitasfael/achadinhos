@@ -32,11 +32,11 @@ export function Kpi({ ico, value, label, tone }: { ico: IconName; value: React.R
 }
 
 /** Barras verticais de uma série só (sem legenda); valor ao passar o mouse; o último dia em destaque */
-export function Bars({ data, unit }: { data: { label: string; value: number; tip: string }[]; unit: string }) {
+export function Bars({ data, unit, per = "dia" }: { data: { label: string; value: number; tip: string }[]; unit: string; per?: string }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
     <div>
-      <div className="bars" role="img" aria-label={`${unit} por dia`}>
+      <div className="bars" role="img" aria-label={`${unit} por ${per}`}>
         {data.map((d, i) => (
           <div className={`b${i === data.length - 1 ? " last" : ""}`} key={d.tip}>
             <span className="tip">{d.tip}: {d.value} {unit}</span>
