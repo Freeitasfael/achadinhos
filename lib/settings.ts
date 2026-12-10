@@ -10,7 +10,7 @@ export interface Settings {
 }
 
 /** Intervalo mínimo entre posts de uma fila (proteção contra ban). Também garantido no banco (0003). */
-export const MIN_INTERVAL_MIN = 5;
+export const MIN_INTERVAL_MIN = 3;
 
 /** Fallback do .env (KEYWORDS sem nicho) para quando a migration 0003 ainda não rodou */
 function envKeywords(): NicheKeywords {
