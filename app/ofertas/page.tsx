@@ -9,7 +9,7 @@ async function blacklistSeller(form: FormData) {
 }
 
 const STATUS: Record<string, string> = {
-  approved: "aprovada", queued: "na fila", sent: "enviada", rejected: "reprovada", blocked: "🚫 golpe/bloqueada", pending: "pendente",
+  approved: "aprovada", queued: "na fila", sent: "enviada", rejected: "reprovada", blocked: "golpe/bloqueada", pending: "pendente",
 };
 
 export default async function Ofertas() {
@@ -33,7 +33,7 @@ export default async function Ofertas() {
               <td className={o.trust_score >= 70 ? "ok" : "bad"}><b>{o.trust_score}</b></td>
               <td><span className="pill">{STATUS[o.status]}</span></td>
               <td>{p?.sellers && !p.sellers.blacklisted && (
-                <form action={blacklistSeller}><input type="hidden" name="seller" value={p.sellers.id} /><button title="Nunca mais postar dessa loja">🚫 Loja</button></form>)}</td>
+                <form action={blacklistSeller}><input type="hidden" name="seller" value={p.sellers.id} /><button title="Nunca mais postar dessa loja">Bloquear loja</button></form>)}</td>
             </tr>
           );
         })}</tbody>

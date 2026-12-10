@@ -48,7 +48,7 @@ export default async function Grupos() {
     <>
       <h1>Grupos e filas</h1>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <form action={syncWhatsApp}><button className="primary">🔄 Puxar grupos do WhatsApp</button></form>
+        <form action={syncWhatsApp}><button className="primary">Puxar grupos do WhatsApp</button></form>
         <form action={addTelegram} style={{ display: "flex", gap: 8 }}>
           <input name="name" placeholder="Nome do grupo Telegram" required />
           <input name="chat" placeholder="chat_id (ex: -100123...)" required />
@@ -69,7 +69,7 @@ export default async function Grupos() {
               </select><button>Salvar</button></form></td>
             <td><form action={toggleGroup}><input type="hidden" name="group" value={g.id} />
               <input type="hidden" name="active" value={String(g.active)} />
-              <button>{g.active ? "⏸️ Pausar" : "▶️ Ativar"}</button></form></td>
+              <button>{g.active ? "Pausar" : "Ativar"}</button></form></td>
           </tr>))}</tbody></table>
 
       <h2>Filas</h2>

@@ -44,8 +44,8 @@ export default async function Config({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <h1>Configurações</h1>
-      {sp.erro && <div className="card bad" style={{ marginBottom: 14 }}>⚠️ {sp.erro}</div>}
-      {sp.ok && <div className="card ok" style={{ marginBottom: 14 }}>✅ Salvo. O worker usa na próxima coleta/envio.</div>}
+      {sp.erro && <div className="card bad" style={{ marginBottom: 14 }}>{sp.erro}</div>}
+      {sp.ok && <div className="card ok" style={{ marginBottom: 14 }}>Salvo. O worker usa na próxima coleta/envio.</div>}
 
       <form action={saveGeneral} className="card" style={{ display: "grid", gap: 12 }}>
         <label>

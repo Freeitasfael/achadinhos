@@ -26,7 +26,7 @@ export default async function WhatsApp() {
 
       {st?.state === "open" && (
         <div className="card">
-          <div className="big ok">✅ Conectado</div>
+          <div className="big ok">Conectado</div>
           <p className="mut">Número: {st.me}. Agora vá em <a href="/grupos" style={{ color: "var(--acc)" }}>Grupos e filas</a> e puxe os grupos.</p>
           <form action={logout}><button className="danger">Desconectar este número</button></form>
         </div>
@@ -43,7 +43,7 @@ export default async function WhatsApp() {
 
       {(st?.state === "connecting" || st?.state === "logged_out") && (
         <div className="card">
-          <b>⏳ Conectando ao WhatsApp…</b>
+          <b>Conectando ao WhatsApp…</b>
           {st.state === "connecting" && st.error && <p className="mut">{st.error}</p>}
         </div>
       )}

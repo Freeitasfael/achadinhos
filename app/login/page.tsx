@@ -51,9 +51,8 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
     <div style={{ minHeight: "80vh", display: "grid", placeItems: "center" }}>
       <form action={login} className="card" style={{ width: "100%", maxWidth: 360, display: "grid", gap: 14, padding: 28 }}>
         <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 34 }}>⚡</div>
-          <h1 style={{ margin: "4px 0 0", fontSize: 22 }}>Achadinhos</h1>
-          <p className="mut" style={{ margin: 0 }}>Entre para acessar o painel</p>
+          <div className="brand" style={{ justifyContent: "center", color: "var(--ink)", padding: 0, fontSize: 30 }}><i>%</i>Achadinhos</div>
+          <p className="mut" style={{ margin: "8px 0 0" }}>Entre para acessar o painel</p>
         </div>
         {saiu && <p className="ok" style={{ margin: 0, textAlign: "center" }}>Você saiu do painel.</p>}
         {erro && <p className="bad" style={{ margin: 0, textAlign: "center" }}>{erro}</p>}

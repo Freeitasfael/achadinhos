@@ -75,7 +75,7 @@ export default async function Campanhas() {
           {c.error && <p className="bad" style={{ margin: 0 }}>{c.error}</p>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {["draft", "approved", "canceled", "error"].includes(c.status) && <button>Salvar texto e horário</button>}
-            {c.status === "draft" && <button className="primary" formAction={approve}>✅ Aprovar</button>}
+            {c.status === "draft" && <button className="primary" formAction={approve}>Aprovar</button>}
             {["draft", "approved"].includes(c.status) && <button formAction={cancel}>Cancelar</button>}
             {["canceled", "error", "approved"].includes(c.status) && <button formAction={toDraft}>Voltar para rascunho</button>}
           </div>

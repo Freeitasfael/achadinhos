@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { bigDates } from "@/lib/dates";
 import { THEMES } from "@/lib/season";
-import { TZ } from "@/lib/ui";
+import { Head, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -35,21 +35,17 @@ export default async function Calendario({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <div className="head">
-        <div><h1>📅 Calendário</h1><p>Datas fortes de venda, épocas do ano e as campanhas do grupo.</p></div>
-        <div className="row">
+      <Head eyebrow="Planejamento" title={`${MONTHS[mo - 1]} ${y}`} desc="Datas fortes de venda, épocas que o robô usa nas buscas e as campanhas do grupo.">
           <a href={`/calendario?m=${prev}`}><button className="sm">← {MONTHS[(mo + 10) % 12]}</button></a>
-          <b style={{ minWidth: 150, textAlign: "center", fontSize: 16 }}>{MONTHS[mo - 1]} {y}</b>
           <a href={`/calendario?m=${next}`}><button className="sm">{MONTHS[mo % 12]} →</button></a>
           <a href="/campanhas"><button className="primary sm">+ Nova campanha</button></a>
-        </div>
-      </div>
+      </Head>
       <div className="legend" style={{ marginBottom: 12 }}>
-        <span><b style={{ background: "linear-gradient(90deg,#e879f9,#8b7cf6)" }} />Data forte de venda</span>
-        <span><b style={{ background: "var(--warn)" }} />Campanha esperando aprovação</span>
-        <span><b style={{ background: "var(--acc)" }} />Campanha aprovada</span>
-        <span><b style={{ background: "var(--ok)" }} />Campanha enviada</span>
-        <span>Texto cinza = época que o robô usa nas buscas</span>
+        <span><b style={{ background: "var(--tag)" }} />Data forte de venda</span>
+        <span><b style={{ background: "var(--warnbg)", borderLeft: "4px solid var(--warn)" }} />Campanha esperando aprovação</span>
+        <span><b style={{ background: "var(--white)", borderLeft: "4px solid var(--ink)" }} />Campanha aprovada</span>
+        <span><b style={{ background: "var(--okbg)", borderLeft: "4px solid var(--ok)" }} />Campanha enviada</span>
+        <span>Texto miúdo = época usada nas buscas</span>
       </div>
       <div className="cal">
         {DOW.map((d) => <div key={d} className="dow">{d}</div>)}

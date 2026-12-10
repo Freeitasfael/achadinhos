@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { domainOk } from "@/lib/trust";
 import { couponPost, type Coupon } from "@/lib/coupon";
-import { brDate, brl, STORE, TZ } from "@/lib/ui";
+import { brDate, brl, Head, STORE, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
 const num = (v: FormDataEntryValue | null) => { const n = Number(String(v || "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -52,7 +52,7 @@ async function toCampaign(form: FormData) {
 
 function Card({ c }: { c: Coupon }) {
   const expired = c.valid_until && new Date(c.valid_until) < new Date();
-  const st = expired ? ["Vencido", "pill"] : { valid: ["✅ Funciona", "pill ok"], untested: ["⏳ Testar", "pill warn"], invalid: ["❌ Não funciona", "pill bad"], expired: ["Vencido", "pill"] }[c.status];
+  const st = expired ? ["Vencido", "pill"] : { valid: ["Funciona", "pill ok"], untested: ["Testar", "pill warn"], invalid: ["Não funciona", "pill bad"], expired: ["Vencido", "pill"] }[c.status];
   return (
     <div className="cupom">
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -95,11 +95,9 @@ export default async function Cupons() {
 
   return (
     <>
-      <div className="head">
-        <div><h1>🎟️ Cupons</h1><p>Cadastre os cupons das lojas, marque se funcionam e mande para o grupo (vira rascunho em Campanhas para você aprovar).</p></div>
-      </div>
-      <div className="grid" style={{ marginBottom: 8 }}>
-        {groups.map(([name, list]) => <div key={name} className="card kpi"><div className="big">{list.length}</div><div className="lbl">{name.toLowerCase()}</div></div>)}
+      <Head eyebrow="Grupo" title="Cupons" desc="Cadastre os cupons das lojas, marque se funcionam e mande para o grupo. Vira rascunho em Campanhas para você aprovar." />
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 8 }}>
+        {groups.map(([name, list], i) => <div key={name} className={`card kpi${i === 0 ? " tagged" : ""}`}><div className="big">{list.length}</div><div className="lbl">{name.toLowerCase()}</div></div>)}
       </div>
 
       <h2>Novo cupom</h2>

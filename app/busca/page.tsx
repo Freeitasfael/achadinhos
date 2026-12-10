@@ -59,7 +59,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
         <label title={shopee ? "" : "aguardando a Shopee liberar a API"}>
           <input type="checkbox" name="store" value="shopee" defaultChecked={shopee} disabled={!shopee} /> Shopee{!shopee && " (API pendente)"}
         </label>
-        <button className="primary">🔎 Buscar</button>
+        <button className="primary">Buscar</button>
       </form>
 
       {rows?.map((s) => {
@@ -74,8 +74,8 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
               {(s.status === "error" || s.status === "done") && <form action={retry}><input type="hidden" name="id" value={s.id} /><button>Buscar de novo</button></form>}
               <form action={remove}><input type="hidden" name="id" value={s.id} /><button>Apagar</button></form>
             </div>
-            {s.status === "pending" && <p className="mut">⏳ Na fila… {s.marketplace === "mercadolivre" && "(o seu PC pega em até 2 min)"}</p>}
-            {s.status === "running" && <p className="mut">🔎 Buscando e checando os vendedores…</p>}
+            {s.status === "pending" && <p className="mut"> Na fila… {s.marketplace === "mercadolivre" && "(o seu PC pega em até 2 min)"}</p>}
+            {s.status === "running" && <p className="mut">Buscando e checando os vendedores…</p>}
             {s.status === "error" && <p className="bad">Erro: {s.error}</p>}
             {s.status === "done" && (
               <>
@@ -87,7 +87,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
                       <tr key={i}>
                         <td>{r.image && <img className="th" src={r.image} alt="" />}</td>
                         <td>{r.title}
-                          <div className="mut">{r.official ? "✅ loja oficial" : r.seller || "vendedor"} · {r.reasons.filter((x) => x.startsWith("+") && x !== "+ loja oficial").join(" · ")}</div></td>
+                          <div className="mut">{r.official ? "loja oficial" : r.seller || "vendedor"} · {r.reasons.filter((x) => x.startsWith("+") && x !== "+ loja oficial").join(" · ")}</div></td>
                         <td><b>{brl(r.price)}</b>{r.listPrice && <div className="mut"><s>{brl(r.listPrice)}</s></div>}</td>
                         <td><b className="ok">{r.score}</b></td>
                         <td><a href={r.affiliateUrl} target="_blank" rel="noreferrer">abrir</a>
@@ -100,7 +100,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
                     <summary className="mut">Ver descartados ({out.length}) e o motivo</summary>
                     <table><tbody>{out.map((r, i) => (
                       <tr key={i}><td>{r.title}<div className="mut">{r.reasons.join(" · ")}</div></td>
-                        <td>{brl(r.price)}</td><td><b className="bad">{r.blocked ? "🚫" : r.score}</b></td></tr>))}</tbody></table>
+                        <td>{brl(r.price)}</td><td><b className="bad">{r.blocked ? "barrado" : r.score}</b></td></tr>))}</tbody></table>
                   </details>
                 )}
               </>

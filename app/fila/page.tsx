@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { Prod, STORE } from "@/lib/ui";
+import { Head, Prod, STORE } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
 async function remove(form: FormData) {
@@ -11,11 +11,11 @@ async function remove(form: FormData) {
   revalidatePath("/fila");
 }
 
-type Q = { id: string; offer_id: string; offers: { price: number; list_price: number | null; trust_score: number | null; products: { title: string; image_url: string | null; marketplace: string; category: string | null } } };
+type Q = { id: string; offer_id: string; offers: { price: number; list_price: number | null; trust_score: number | null; ai_image_url: string | null; products: { title: string; image_url: string | null; marketplace: string; category: string | null } } };
 
 export default async function Fila({ searchParams }: { searchParams: Promise<{ loja?: string }> }) {
   const { loja } = await searchParams;
-  let q = db.from("queue_items").select("id, offer_id, offers!inner(price, list_price, trust_score, products!inner(title, image_url, marketplace, category))")
+  let q = db.from("queue_items").select("id, offer_id, offers!inner(price, list_price, trust_score, ai_image_url, products!inner(title, image_url, marketplace, category))")
     .order("created_at").limit(120);
   if (loja) q = q.eq("offers.products.marketplace", loja);
   const [{ data }, total] = await Promise.all([q, db.from("queue_items").select("id", { count: "exact", head: true })]);
@@ -26,18 +26,15 @@ export default async function Fila({ searchParams }: { searchParams: Promise<{ l
 
   return (
     <>
-      <div className="head">
-        <div><h1>🧺 Fila de posts</h1><p>{total.count ?? 0} produtos aprovados esperando a vez. O robô mistura os tipos na hora de enviar.</p></div>
-        <div className="row">
+      <Head eyebrow="Ofertas" title="Fila de posts" desc={<><b>{total.count ?? 0}</b> produtos aprovados esperando a vez. O robô mistura os tipos na hora de enviar.</>}>
           <a href="/fila"><button className={!loja ? "primary sm" : "sm"}>Todas</button></a>
           {Object.entries(STORE).map(([k, v]) => <a key={k} href={`/fila?loja=${k}`}><button className={loja === k ? "primary sm" : "sm"}>{v}</button></a>)}
-        </div>
-      </div>
+      </Head>
       {cats.length > 0 && <p className="row">{cats.map(([c, n]) => <span key={c} className="pill">{c.replace(/_/g, " ")} · {n}</span>)}</p>}
       {items.length ? (
         <div className="prods">
           {items.map((i) => (
-            <Prod key={i.id} p={{ id: i.id, title: i.offers.products.title, image: i.offers.products.image_url, price: i.offers.price, list: i.offers.list_price, store: i.offers.products.marketplace, score: i.offers.trust_score }}>
+            <Prod key={i.id} p={{ id: i.id, title: i.offers.products.title, image: i.offers.ai_image_url || i.offers.products.image_url, price: i.offers.price, list: i.offers.list_price, store: i.offers.products.marketplace, score: i.offers.trust_score }}>
               <form action={remove}><input type="hidden" name="offer" value={i.offer_id} /><button className="sm ghost" style={{ width: "100%" }}>Tirar da fila</button></form>
             </Prod>
           ))}

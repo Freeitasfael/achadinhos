@@ -19,7 +19,7 @@ async function retry(form: FormData) {
 }
 
 const STATUS: Record<string, string> = {
-  approved: "aprovada", queued: "✅ na fila", sent: "enviada", rejected: "reprovada", blocked: "🚫 bloqueada", pending: "pendente",
+  approved: "aprovada", queued: "na fila", sent: "enviada", rejected: "reprovada", blocked: "bloqueada", pending: "pendente",
 };
 
 export default async function Amazon() {
@@ -34,7 +34,7 @@ export default async function Amazon() {
       <h1>Amazon</h1>
       <p className="mut">
         Cole links de produtos da Amazon (amazon.com.br ou amzn.to), um por linha. O robô lê cada produto,
-        troca o link pelo seu {tag ? <>(tag <b>{tag}</b>)</> : <b className="bad">(⚠️ AMAZON_TAG não configurada no .env)</b>} e passa pelo
+        troca o link pelo seu {tag ? <>(tag <b>{tag}</b>)</> : <b className="bad">(AMAZON_TAG não configurada no .env)</b>} e passa pelo
         mesmo antigolpe e fila das outras lojas. Processa 1 link a cada 2 minutos.
       </p>
       <form action={addLinks} className="card" style={{ display: "grid", gap: 10 }}>
@@ -60,7 +60,7 @@ export default async function Amazon() {
                 {o && <div className="mut">R$ {Number(o.price).toFixed(2)} · {(o.trust_reasons as string[]).join(" · ")}</div>}
                 {l.error && <div className="bad">{l.error}</div>}</td>
               <td>{o ? <b className={o.trust_score >= cfg.minScore ? "ok" : "bad"}>{o.trust_score}</b> : "-"}</td>
-              <td><span className="pill">{l.status === "pending" ? "⏳ processando" : l.status === "error" ? "erro" : STATUS[o?.status] || l.status}</span></td>
+              <td><span className="pill">{l.status === "pending" ? "processando" : l.status === "error" ? "erro" : STATUS[o?.status] || l.status}</span></td>
               <td>{l.status === "error" && <form action={retry}><input type="hidden" name="id" value={l.id} /><button>Tentar de novo</button></form>}</td>
             </tr>
           );
