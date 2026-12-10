@@ -7,7 +7,8 @@ export interface Theme { id: string; name: string; from: string; to: string; key
 
 /** Datas em MM-DD; "from" maior que "to" atravessa a virada do ano. Datas móveis (Carnaval, Páscoa, Mães, Pais) de 2027. */
 export const THEMES: Theme[] = [
-  { id: "natal", name: "Natal", from: "11-15", to: "12-24", keywords: ["arvore de natal", "enfeite de natal", "pisca pisca", "presente amigo secreto", "kit presente", "luz de natal", "guirlanda", "caneca presente", "toalha de mesa natal", "presente ate 50 reais", "decoracao de natal"] },
+  { id: "natal", name: "Natal", from: "11-15", to: "12-24", keywords: ["arvore de natal", "enfeite de natal", "pisca pisca", "presente amigo secreto", "kit presente", "luz de natal", "guirlanda", "caneca presente", "toalha de mesa natal", "presente ate 50 reais", "decoracao de natal",
+    "papai noel decorativo", "bola de natal", "festao de natal", "presepio", "vela decorativa natal", "cortina de led", "meia de natal", "gorro papai noel", "mesa posta natal", "kit enfeites arvore"] },
   { id: "reveillon", name: "Réveillon", from: "12-20", to: "01-01", keywords: ["vestido branco", "camisa branca", "taca de vidro", "decoracao ano novo", "sandalia branca"] },
   { id: "verao", name: "Verão e viagem", from: "12-15", to: "03-10", keywords: ["ventilador", "guarda sol", "cadeira de praia", "protetor solar", "bolsa termica", "biquini", "mala de viagem", "chinelo", "garrafa termica", "repelente"] },
   { id: "aulas", name: "Volta às aulas", from: "01-05", to: "02-28", keywords: ["mochila escolar", "estojo escolar", "caderno", "lancheira", "material escolar", "garrafa infantil", "tenis infantil"] },
@@ -27,8 +28,8 @@ export const DAILY_KEYWORDS = [
   "cafe", "papel higienico", "sabao em po", "detergente", "amaciante", "desodorante", "creme dental",
   "shampoo", "fralda", "lenco umedecido", "racao", "areia gato", "absorvente", "escova de dente",
   "pilha", "carregador", "cabo usb", "pano de prato", "esponja", "saco de lixo", "pote hermetico", "lampada led",
-  // pedidos do usuário em 10/12/2026: comida, saúde, kit emergência, escola
-  "nutella", "creatina", "whey protein", "vitamina", "lamparina", "radio portatil", "lanterna recarregavel", "material escolar",
+  // pedidos do usuário em 10/12/2026: comida, saúde em geral, kit emergência, escola
+  "nutella", "creatina", "whey protein", "vitamina", "colageno", "omega 3", "magnesio", "termometro digital", "medidor de pressao", "oximetro", "balanca digital", "kit primeiros socorros", "lamparina", "radio portatil", "lanterna recarregavel", "material escolar",
 ];
 
 const md = (d: Date) => {
