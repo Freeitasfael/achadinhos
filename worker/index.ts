@@ -71,9 +71,21 @@ async function dispatch() {
       .eq("queue_id", q.id).order("created_at").limit(1).maybeSingle();
     if (!item) continue;
 
+    // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
+    // Evita envio duplo quando duas cópias do robô rodam juntas (troca de versão no Render).
+    const wait = q.min_interval_sec + Math.random() * (q.max_interval_sec - q.min_interval_sec);
+    const { data: claimed } = await db.from("queues")
+      .update({ last_sent_at: now.toISOString(), next_send_at: new Date(Date.now() + wait * 1000).toISOString() })
+      .eq("id", q.id).eq("next_send_at", q.next_send_at).select("id");
+    if (!claimed?.length) continue; // outra cópia já pegou esta vez
+
     const offer = item.offers; const product = offer.products;
     for (const qg of q.queue_groups) {
       const g = qg.groups; if (!g?.active) continue;
+      // segunda trava: esta oferta já foi enviada para este grupo? então não repete
+      const { count: already } = await db.from("sends").select("id", { count: "exact", head: true })
+        .eq("offer_id", offer.id).eq("group_id", g.id).eq("status", "ok");
+      if (already) continue;
       try {
         if (g.channel === "whatsapp") await sendWhatsApp(g.external_id, offer.post_text, product.image_url);
         else await sendTelegram(g.external_id, offer.post_text, product.image_url);
@@ -88,10 +100,6 @@ async function dispatch() {
     await db.from("queue_items").delete().eq("id", item.id);
     await db.from("offers").update({ status: "sent" }).eq("id", offer.id);
     await db.from("products").update({ last_posted_at: now.toISOString() }).eq("id", product.id);
-    const wait = q.min_interval_sec + Math.random() * (q.max_interval_sec - q.min_interval_sec);
-    await db.from("queues").update({
-      last_sent_at: now.toISOString(), next_send_at: new Date(Date.now() + wait * 1000).toISOString(),
-    }).eq("id", q.id);
   }
 }
 
