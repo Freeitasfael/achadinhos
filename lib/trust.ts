@@ -14,6 +14,14 @@ const OFFICIAL_DOMAINS = [
 /** Score máximo de uma oferta com falso desconto (sempre abaixo de qualquer MIN_TRUST_SCORE razoável) */
 export const FAKE_DISCOUNT_CAP = 40;
 
+/** Teto para marca premium vendida por loja comum (fica abaixo da nota mínima) */
+export const PREMIUM_UNVERIFIED_CAP = 40;
+
+/** Marcas/produtos caros e muito falsificados: só passam com loja oficial ou vendedor muito forte */
+const PREMIUM = /\b(iphone|apple\s*watch|airpods|macbook|ipad|playstation|ps5|xbox\s*series|nintendo\s*switch|galaxy\s*(s|z)\s*\d|havaianas|jbl|mac\s+cosmetics|boca\s*rosa|vult|eudora|o\s*boticario|natura|lancome|dior|carolina\s*herrera|paco\s*rabanne|nike|adidas|stanley)\b/;
+/** Acessório "para iPhone" não é o produto premium (capinha, película, controle compatível...) */
+const ACCESSORY = /\b(capa|capinha|case|pelicula|cabo|carregador|suporte|compativel|pulseira|skin|adesivo|para\s+(iphone|ps5|apple))\b/;
+
 export interface TrustInput {
   offer: RawOffer;
   blockedTerms: string[];
@@ -68,6 +76,13 @@ export function scoreOffer({ offer, blockedTerms, sellerBlacklisted, priceHistor
   if (s.sales != null) {
     if (s.sales >= 5000) { score += 10; reasons.push("+ loja com muitas vendas"); }
     else if (s.sales < 100) { score -= 20; reasons.push("- loja com poucas vendas"); }
+  }
+
+  // Marca premium (iPhone, PS5, Havaianas, maquiagem de marca...): só com loja oficial ou vendedor muito forte
+  if (PREMIUM.test(title) && !ACCESSORY.test(title)) {
+    const strong = s.isOfficial || ((s.rating ?? 0) >= 4.8 && (s.sales ?? 0) >= 5000);
+    if (strong) reasons.push("+ marca premium com loja confiável");
+    else { cap = Math.min(cap, PREMIUM_UNVERIFIED_CAP); reasons.push("- marca premium sem loja oficial (risco de falsificado)"); }
   }
 
   // Produto

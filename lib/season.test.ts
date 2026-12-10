@@ -19,11 +19,12 @@ describe("sazonalidade", () => {
 });
 
 describe("mistura da coleta", () => {
-  it("8 buscas: 3 dia a dia, 2 estação, 3 nichos", () => {
+  it("8 buscas: 3 dia a dia, 2 estação, 1 premium, 2 nichos", () => {
     const k = mixedKeywords(niche, 0, 8, at("2026-12-10"));
     expect(k.filter(([n]) => n === "dia_a_dia")).toHaveLength(3);
     expect(k.filter(([n]) => n === "natal")).toHaveLength(2);
-    expect(k.filter(([n]) => ["casa", "tech", "pet", "moda", "games"].includes(n))).toHaveLength(3);
+    expect(k.filter(([n]) => n === "premium")).toHaveLength(1);
+    expect(k.filter(([n]) => ["casa", "tech", "pet", "moda", "games"].includes(n))).toHaveLength(2);
   });
   it("2 buscas: alterna dia a dia e estação, sempre 1 nicho", () => {
     const a = mixedKeywords(niche, 0, 2, at("2026-12-10")).map(([n]) => n);

@@ -60,14 +60,25 @@ export function rotate<T>(list: T[], round: number, n: number): T[] {
  * Palavras de uma coleta seguindo a mistura: ~35% dia a dia, ~25% estação, resto nichos (em alta + desconto).
  * Com 8 buscas: 3 dia a dia, 2 estação, 3 nichos. Com 2: alterna (dia a dia ou estação) + 1 nicho.
  */
+/** Produtos de qualidade/marca, mesmo caros, para dar variedade (1 busca por coleta, rodando a lista) */
+export const PREMIUM_KEYWORDS = [
+  "iphone", "apple watch", "airpods", "playstation 5", "xbox series", "nintendo switch", "galaxy s25",
+  "havaianas", "nike tenis", "adidas tenis", "stanley copo", "jbl caixa de som", "kindle",
+  "maquiagem boca rosa", "base mac", "perfume importado", "natura perfume", "o boticario perfume",
+  "air fryer philips walita", "aspirador robo xiaomi", "smart tv samsung", "notebook dell",
+];
+
 export function mixedKeywords(niche: [string, string][], round: number, n: number, date = new Date()): [string, string][] {
   const season = seasonalKeywords(date);
   const daily = DAILY_KEYWORDS.map((k) => ["dia_a_dia", k] as [string, string]);
   let nd = Math.round(n * 0.35), ns = Math.round(n * 0.25);
   if (n <= 2) { nd = round % 2 === 0 ? 1 : 0; ns = 1 - nd; }
   if (!season.length) { nd += ns; ns = 0; }
-  const nn = Math.max(0, n - nd - ns);
-  const picked = [...rotate(daily, round, nd), ...rotate(season, round, ns), ...rotate(niche, round, nn)];
+  // 1 busca premium: com 8 buscas sempre; com 2 buscas, a cada 3 coletas no lugar do nicho
+  const np = n >= 4 ? 1 : round % 3 === 2 ? 1 : 0;
+  const nn = Math.max(0, n - nd - ns - np);
+  const premium = PREMIUM_KEYWORDS.map((k) => ["premium", k] as [string, string]);
+  const picked = [...rotate(daily, round, nd), ...rotate(season, round, ns), ...rotate(premium, round, np), ...rotate(niche, round, nn)];
   const seen = new Set<string>();
   return picked.filter(([, k]) => !seen.has(k) && seen.add(k));
 }

@@ -90,3 +90,20 @@ describe("antigolpe", () => {
     expect(r.blocked).toBe(true);
   });
 });
+
+describe("marca premium", () => {
+  const base = (title: string, seller: Partial<RawOffer["seller"]>): RawOffer => ({
+    marketplace: "shopee", externalId: "1", title, price: 4999, url: "https://shopee.com.br/x",
+    affiliateUrl: "https://s.shopee.com.br/x", seller: { id: "s", name: "loja", isOfficial: false, ...seller },
+  } as RawOffer);
+  const run = (o: RawOffer) => scoreOffer({ offer: o, blockedTerms: [], sellerBlacklisted: false, priceHistory: [] });
+  it("iPhone de loja comum não passa", () => {
+    expect(passes(run(base("Apple iPhone 15 128GB", { rating: 4.6, sales: 800 })))).toBe(false);
+  });
+  it("iPhone de loja oficial passa", () => {
+    expect(passes(run(base("Apple iPhone 15 128GB", { isOfficial: true, rating: 4.9, sales: 20000 })))).toBe(true);
+  });
+  it("capinha para iPhone não é tratada como premium", () => {
+    expect(run(base("Capinha Para iPhone 15 Silicone", { rating: 4.6, sales: 800 })).reasons.join()).not.toContain("premium");
+  });
+});
