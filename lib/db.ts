@@ -33,4 +33,6 @@ export interface RawOffer {
   };
   productRating?: number;   // 0..5
   productSales?: number;
+  freeShipping?: boolean;   // frete grátis (ML: card; Shopee: não informado pela API)
+  full?: boolean;           // ML Full (entrega rápida pelo ML)
 }

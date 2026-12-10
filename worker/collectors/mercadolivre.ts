@@ -95,7 +95,7 @@ export function cleanMlUrl(href: string): string {
 
 interface Card {
   href: string; title: string; img?: string; seller?: string; official: boolean;
-  priceLabel?: string; prevLabel?: string; a11y: string;
+  priceLabel?: string; prevLabel?: string; a11y: string; ship: string;
 }
 
 /** Lê os cards "poly-card" da página (ofertas do dia e resultado de busca usam o mesmo componente) */
@@ -116,6 +116,12 @@ async function readCards(page: import("playwright").Page): Promise<Card[]> {
         prevLabel: card.querySelector(".andes-money-amount--previous")?.getAttribute("aria-label") || undefined,
         a11y: [...card.querySelectorAll(".andes-visually-hidden, .poly-component__review-compacted")]
           .map((e) => e.textContent || "").join(" "),
+        // frete: texto do bloco de envio + rótulos (o selo FULL é um ícone com aria-label)
+        ship: [card.querySelector(".poly-component__shipping")?.textContent || "",
+          // "Frete grátis" / "Chegará grátis amanhã" aparecem em linhas soltas do card, conforme o layout
+          ...(card.textContent?.match(/(frete|chegar[áa]|envio|entrega)[^.]{0,30}gr[áa]tis|gr[áa]tis[^.]{0,20}(frete|envio)/gi) || []),
+          ...[...card.querySelectorAll(".poly-component__shipping [aria-label], .poly-component__shipped-from [aria-label], [aria-label*='full' i]")]
+            .map((e) => e.getAttribute("aria-label") || "")].join(" "),
       };
     })
   );
@@ -144,6 +150,8 @@ function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean 
       seller: { externalId: c.seller || "desconhecido", name: c.seller, isOfficial: c.official },
       productRating: rating ? Number(rating.replace(",", ".")) : undefined,
       productSales: parseSold(c.a11y),
+      freeShipping: /gr[aá]tis/i.test(c.ship) || undefined,
+      full: /\bfull\b/i.test(c.ship) || undefined,
     } satisfies RawOffer;
   });
 }

@@ -11,10 +11,11 @@ export async function buildPost(o: RawOffer, link: string): Promise<string> {
     "",
     o.listPrice ? `De ~${brl(o.listPrice)}~ por *${brl(o.price)}*${off ? ` (-${off}%)` : ""}` : `Por *${brl(o.price)}*`,
     `🛒 ${STORE[o.marketplace]}${o.seller.isOfficial ? " • Loja oficial ✅" : ""}`,
+    ...(o.freeShipping || o.full
+      ? [`📦 ${[o.freeShipping && "Frete grátis", o.full && "Enviado pelo Full (chega rápido)"].filter(Boolean).join(" • ")}`]
+      : []),
     "",
     `👉 ${link}`,
-    "",
-    "_Preço pode mudar a qualquer momento._",
   ].join("\n");
 
   if (!process.env.ANTHROPIC_API_KEY) return template;
