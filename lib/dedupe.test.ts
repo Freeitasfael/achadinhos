@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findDuplicates, productKey } from "./dedupe";
+import { findDuplicates, productKey, sameProduct } from "./dedupe";
 
 const item = (offerId: string, title: string, price: number, extra: Record<string, unknown> = {}) =>
   ({ offerId, title, marketplace: "mercadolivre", price, ...extra });
@@ -43,5 +43,26 @@ describe("filtro de parecidos na fila", () => {
     expect(findDuplicates([
       item("a", "Toalha de Mesa Natal", 40), item("b", "Toalha de Banho Gigante", 50), item("c", "iPhone 16e 128GB", 3000),
     ], 0.08)).toEqual([]);
+  });
+});
+
+describe("mesmo produto com o nome em outra ordem", () => {
+  it("junta", () => {
+    expect(sameProduct("Borrifador de Azeite Spray 2 em 1 Vidro 500ml Dosador", "Spray Azeite Galheteiro 2 em 1 Porta Oleo Vidro Borrifador Dosador")).toBe(true);
+    expect(sameProduct("NATAL! Kit com 4 Capas para Almofadas Decorativas Natal", "KIT 4 CAPAS DE ALMOFADAS DECORATIVAS NATAL PAPAI NOEL")).toBe(true);
+    expect(sameProduct("Panos de Chão Gigante Microfibra Multiuso 60x80", "Pano de Chão Grande de Microfibra Gigante 60x80cm Multiuso")).toBe(true);
+  });
+  it("não junta acessório com o produto nem produtos diferentes da mesma marca", () => {
+    expect(sameProduct("Capa Maquina de Lavar Electrolux Brastemp Consul todos", "Máquina de Lavar Brastemp 18Kg - BWF18AB")).toBe(false);
+    expect(sameProduct("Mamadeira Buba Anticólica Easy Flow 330ml", "BICOS BUBA EASY FLOW ANTICÓLICA – EMBALAGEM DUPLA")).toBe(false);
+    expect(sameProduct("Apple iPhone 15 (128 GB) - Azul - Distribuidor Autorizado", "Apple AirPods Pro 3 - Distribuidor Autorizado")).toBe(false);
+  });
+  it("na fila, borrifadores com nome diferente viram 1", () => {
+    const d = findDuplicates([
+      item("a", "Borrifador de Azeite Spray 2 em 1 Vidro 500ml Dosador", 21.9),
+      item("b", "Spray Azeite Galheteiro 2 em 1 Porta Oleo Vidro Borrifador Dosador", 20),
+      item("c", "Capa Maquina de Lavar Electrolux Brastemp", 36),
+    ], 0.08);
+    expect(d.map((x) => x.loser.offerId)).toEqual(["b"]);
   });
 });
