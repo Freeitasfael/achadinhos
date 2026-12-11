@@ -275,3 +275,11 @@ img.th{width:56px;height:56px;object-fit:cover;border-radius:8px}
 .qhandle:active{cursor:grabbing}
 .qbtns{display:flex;flex-direction:column;gap:6px}
 .qbtns button{width:100%}
+
+/* Busca: filtros */
+.bfilters{display:flex;flex-wrap:wrap;gap:10px;flex-basis:100%}
+.bfilters label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim);flex:1 1 150px}
+.bfilters select,.bfilters input{width:100%}
+
+/* caixa de marcar sempre no tamanho normal (a regra "label input" deixava gigante) */
+input[type=checkbox],input[type=radio],label input[type=checkbox],label input[type=radio]{display:inline-block;width:auto;height:auto;margin:0 6px 0 0;vertical-align:middle;cursor:pointer;accent-color:var(--text)}

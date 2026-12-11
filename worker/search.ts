@@ -2,8 +2,10 @@
  * Busca sob demanda (tela /busca). Para cada pedido pendente da loja:
  *  busca → antigolpe (mesmo score das ofertas automáticas) → link de afiliado dos aprovados → grava em ordem de preço.
  * Não posta nada no grupo: só mostra os links no painel.
+ * Filtros (vendedor, avaliação, preço) e ordem: lib/value.ts. Padrão: melhor custo-benefício.
  */
-import { db, type RawOffer } from "../lib/db";
+import { db, type RawOffer, type SellerLevel } from "../lib/db";
+import { applyFilters, median, valueScore, type SearchFilters } from "../lib/value";
 import { getSettings } from "../lib/settings";
 import { scoreOffer } from "../lib/trust";
 import { CaptchaError, isAccessoryFor, mlAffiliateLinks, searchMercadoLivre, titleMatches } from "./collectors/mercadolivre";
@@ -14,6 +16,9 @@ export type SearchMarketplace = "mercadolivre" | "shopee";
 export interface SearchResult {
   title: string; price: number; listPrice?: number; url: string; affiliateUrl?: string; image?: string;
   seller?: string; official: boolean; score: number; blocked: boolean; approved: boolean; reasons: string[];
+  level?: SellerLevel; rating?: number; sold?: number;
+  /** custo-benefício 0..100 e o porquê */
+  value?: number; why?: string[];
 }
 
 const RESULTS = 12;
@@ -37,23 +42,28 @@ async function scoreAll(offers: RawOffer[], minScore: number): Promise<SearchRes
     out.push({
       title: o.title, price: o.price, listPrice: o.listPrice, url: o.url, affiliateUrl: o.affiliateUrl, image: o.imageUrl,
       seller: o.seller.name, official: !!o.seller.isOfficial, score: t.score, blocked: t.blocked,
+      level: o.seller.level ?? (o.seller.isOfficial ? (o.marketplace === "shopee" ? "mall" : "oficial") : undefined),
+      rating: o.productRating, sold: o.productSales,
       approved: !t.blocked && t.score >= minScore,
       reasons: !t.blocked && t.score < minScore ? [`score ${t.score} abaixo do mínimo ${minScore}`, ...t.reasons] : t.reasons,
     });
   }
-  return out.sort((a, b) => a.price - b.price);
+  // custo-benefício: compara o preço com o dos outros aprovados da mesma busca
+  const mid = median(out.filter((r) => r.approved).map((r) => r.price)) || median(out.map((r) => r.price));
+  for (const r of out) Object.assign(r, valueScore(r, mid));
+  return out;
 }
 
-async function run(marketplace: SearchMarketplace, query: string, minScore: number): Promise<SearchResult[]> {
+async function run(marketplace: SearchMarketplace, query: string, minScore: number, f: SearchFilters = {}): Promise<SearchResult[]> {
+  const inPrice = (o: RawOffer) => (!f.min || o.price >= f.min) && (!f.max || o.price <= f.max);
   if (marketplace === "shopee") {
-    // relevância (1) e não "menor preço": menor preço traz acessório barato; a ordem por preço é feita aqui
+    // relevância (1) e não "menor preço": menor preço traz acessório barato; a ordem é feita aqui
     const offers = (await collectShopee(query, 50, undefined, 1))
-      .filter((o) => titleMatches(o.title, query) && !isAccessoryFor(o.title, query))
-      .sort((a, b) => a.price - b.price).slice(0, RESULTS);
-    return scoreAll(offers, minScore); // offerLink da Shopee já é o link de afiliado
+      .filter((o) => titleMatches(o.title, query) && !isAccessoryFor(o.title, query) && inPrice(o)).slice(0, 24);
+    return applyFilters(await scoreAll(offers, minScore), f).slice(0, RESULTS); // offerLink da Shopee já é o link de afiliado
   }
-  const offers = await searchMercadoLivre(query, RESULTS);
-  const results = await scoreAll(offers, minScore);
+  const offers = await searchMercadoLivre(query, RESULTS, { min: f.min, max: f.max });
+  const results = applyFilters(await scoreAll(offers, minScore), f);
   const approved = results.filter((r) => r.approved);
   if (approved.length) {
     const links = await mlAffiliateLinks(approved.map((r) => r.url));
@@ -77,7 +87,7 @@ export async function processSearches(marketplace: SearchMarketplace, max = 3, o
     await db.from("searches").update({ status: "running" }).eq("id", s.id);
     try {
       const cfg = await getSettings();
-      const results = await run(marketplace, s.query, cfg.minScore);
+      const results = await run(marketplace, s.query, cfg.minScore, (s.filters ?? {}) as SearchFilters);
       await db.from("searches").update({ status: "done", results, error: null, processed_at: new Date().toISOString() }).eq("id", s.id);
     } catch (e) {
       await db.from("searches").update({ status: "error", error: (e as Error).message, processed_at: new Date().toISOString() }).eq("id", s.id);

@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { brl } from "@/lib/ui";
+import { filtersFromForm, filtersText, LEVEL_LABEL, SELLER_FILTERS, SORTS, soldText, type SearchFilters } from "@/lib/value";
+import type { SellerLevel } from "@/lib/db";
 import { shopeeEnabled } from "@/worker/collectors/shopee";
 import AutoRefresh from "../whatsapp/refresh";
 export const dynamic = "force-dynamic";
@@ -10,6 +12,7 @@ export const dynamic = "force-dynamic";
 interface Result {
   title: string; price: number; listPrice?: number; url: string; affiliateUrl?: string; image?: string;
   seller?: string; official: boolean; score: number; blocked: boolean; approved: boolean; reasons: string[];
+  level?: SellerLevel; rating?: number; sold?: number; value?: number; why?: string[];
 }
 
 const STORE: Record<string, string> = { mercadolivre: "Mercado Livre", shopee: "Shopee" };
@@ -20,7 +23,9 @@ async function search(form: FormData) {
   const stores = form.getAll("store").map(String).filter((s) => s in STORE);
   if (query.length < 2) redirect("/busca?erro=" + encodeURIComponent("Digite pelo menos 2 letras."));
   if (!stores.length) redirect("/busca?erro=" + encodeURIComponent("Escolha pelo menos uma loja."));
-  await db.from("searches").insert(stores.map((marketplace) => ({ query, marketplace })));
+  const filters = filtersFromForm((k) => form.get(k) as string | null);
+  if (filters.min && filters.max && filters.min > filters.max) redirect("/busca?erro=" + encodeURIComponent("O preço mínimo está maior que o máximo."));
+  await db.from("searches").insert(stores.map((marketplace) => ({ query, marketplace, filters })));
   revalidatePath("/busca");
 }
 async function toggleRequests(form: FormData) {
@@ -61,8 +66,8 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
       <h1>Buscar produtos</h1>
       <p className="mut">
         Digite o produto. O robô busca na loja, passa cada resultado pelo antigolpe (vendedor, avaliações, desconto
-        suspeito, histórico de preço) e mostra os aprovados <b>do mais barato ao mais caro</b>, já com o seu link de
-        afiliado. Nada é postado no grupo. Mercado Livre: processado pelo seu PC (precisa estar ligado), leva 1 a 3 min.
+        suspeito, histórico de preço) e mostra os aprovados já com o seu link de afiliado. Nada é postado no grupo.
+        Mercado Livre: processado pelo seu PC (precisa estar ligado), leva 1 a 3 min.
       </p>
       {erro && <p className="bad">{erro}</p>}
       <form action={search} className="card" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -72,6 +77,27 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
           <input type="checkbox" name="store" value="shopee" defaultChecked={shopee} disabled={!shopee} /> Shopee{!shopee && " (API pendente)"}
         </label>
         <button className="primary">Buscar</button>
+        <div className="bfilters">
+          <label>Vendedor
+            <select name="seller" defaultValue="todos">{Object.entries(SELLER_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          </label>
+          <label>Avaliação do produto
+            <select name="rating" defaultValue="">
+              <option value="">Todas</option><option value="4">⭐ 4 ou mais</option><option value="4.5">⭐ 4,5 ou mais</option><option value="4.8">⭐ 4,8 ou mais</option>
+            </select>
+          </label>
+          <label>Preço de (R$)<input name="min" type="number" min={0} step="1" placeholder="sem mínimo" /></label>
+          <label>até (R$)<input name="max" type="number" min={0} step="1" placeholder="sem máximo" /></label>
+          <label>Ordenar por
+            <select name="sort" defaultValue="custo">{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          </label>
+        </div>
+        <p className="mut" style={{ margin: 0, flexBasis: "100%" }}>
+          <b>Como ordenamos:</b> por padrão vêm todos os vendedores, e no topo fica o de <b>melhor custo-benefício</b> — nem sempre o mais
+          barato, nem o mais caro. A nota (0 a 100) junta: confiança do antigolpe (30%), avaliação do produto (20%), quantidade vendida (20%),
+          nível do vendedor — loja oficial, MercadoLíder, Shopee Mall/Indicado (15%) — e preço comparado aos outros resultados (15%).
+          Use os filtros acima para buscar do seu jeito.
+        </p>
       </form>
 
       <section className="card" style={{ marginTop: 16 }}>
@@ -107,7 +133,8 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
         return (
           <section key={s.id} className="card" style={{ marginTop: 16 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <h2 style={{ margin: 0, flex: 1 }}>“{s.query}” <span className="pill">{STORE[s.marketplace]}</span></h2>
+              <h2 style={{ margin: 0, flex: 1 }}>“{s.query}” <span className="pill">{STORE[s.marketplace]}</span>
+                <div className="mut" style={{ fontSize: 12, fontWeight: 400 }}>{filtersText(s.filters as SearchFilters | null, brl)}</div></h2>
               <span className="mut">{new Date(s.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
               {(s.status === "error" || s.status === "done") && <form action={retry}><input type="hidden" name="id" value={s.id} /><button>Buscar de novo</button></form>}
               <form action={remove}><input type="hidden" name="id" value={s.id} /><button>Apagar</button></form>
@@ -120,13 +147,15 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
                 <p className="mut">{ok.length} aprovado(s) no antigolpe (score mínimo {cfg.minScore}) · {out.length} descartado(s)</p>
                 {ok.length > 0 && (
                   <table>
-                    <thead><tr><th></th><th>Produto</th><th>Preço</th><th>Score</th><th>Link</th></tr></thead>
+                    <thead><tr><th></th><th>Produto</th><th>Preço</th><th>Custo-benefício</th><th>Antigolpe</th><th>Link</th></tr></thead>
                     <tbody>{ok.map((r, i) => (
                       <tr key={i}>
                         <td>{r.image && <img className="th" src={r.image} alt="" />}</td>
-                        <td>{r.title}
-                          <div className="mut">{r.official ? "loja oficial" : r.seller || "vendedor"} · {r.reasons.filter((x) => x.startsWith("+") && x !== "+ loja oficial").join(" · ")}</div></td>
+                        <td>{i === 0 && r.value != null && (!s.filters || (s.filters as SearchFilters).sort === "custo") && <span className="pill ok" style={{ marginRight: 6 }}>⭐ melhor escolha</span>}{r.title}
+                          <div className="mut">{r.seller || "vendedor"}{r.level ? ` · ${LEVEL_LABEL[r.level]}` : ""}
+                            {r.rating ? ` · ⭐ ${String(r.rating).replace(".", ",")}` : ""}{r.sold ? ` · ${soldText(r.sold)} vendidos` : ""}</div></td>
                         <td><b>{brl(r.price)}</b>{r.listPrice && <div className="mut"><s>{brl(r.listPrice)}</s></div>}</td>
+                        <td>{r.value != null ? <><b>{r.value}</b>{r.why?.length ? <div className="mut" style={{ fontSize: 11 }}>{r.why.join(" · ")}</div> : null}</> : "–"}</td>
                         <td><b className="ok">{r.score}</b></td>
                         <td><a href={r.affiliateUrl} target="_blank" rel="noreferrer">abrir</a>
                           <div className="mut" style={{ userSelect: "all", fontSize: 11 }}>{r.affiliateUrl}</div></td>

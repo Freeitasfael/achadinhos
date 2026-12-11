@@ -25,6 +25,9 @@ export async function fetchAll<T>(q: () => { range: (a: number, b: number) => Pr
 export type Marketplace = "shopee" | "amazon" | "mercadolivre";
 
 /** Oferta normalizada, independente do marketplace */
+/** Nível do vendedor: ML (oficial, MercadoLíder Platinum/Gold/Líder) e Shopee (Mall, Indicado+, Indicado) */
+export type SellerLevel = "oficial" | "platinum" | "gold" | "lider" | "mall" | "indicado_plus" | "indicado";
+
 export interface RawOffer {
   marketplace: Marketplace;
   externalId: string;
@@ -41,6 +44,8 @@ export interface RawOffer {
     rating?: number;        // 0..5
     sales?: number;
     isOfficial?: boolean;
+    /** nível do vendedor na loja (filtro da busca) */
+    level?: SellerLevel;
   };
   productRating?: number;   // 0..5
   productSales?: number;

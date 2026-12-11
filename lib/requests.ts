@@ -33,13 +33,13 @@ export function parseRequest(text: string): string | null {
 
 export type Found = { title: string; price: number; listPrice?: number; link: string; store: string; official: boolean; image?: string };
 
-/** Até 2 opções: a mais barata confiável e, se for outra, a de maior nota antigolpe */
-export function pickOptions<T extends { price: number; score: number; approved: boolean; affiliateUrl?: string }>(results: T[]): T[] {
+/** Até 2 opções: a de melhor custo-benefício e, se for outra, a mais barata confiável */
+export function pickOptions<T extends { price: number; score: number; value?: number; approved: boolean; affiliateUrl?: string }>(results: T[]): T[] {
   const ok = results.filter((r) => r.approved && r.affiliateUrl).sort((a, b) => a.price - b.price);
   if (!ok.length) return [];
   const cheapest = ok[0];
-  const best = [...ok].sort((a, b) => b.score - a.score || a.price - b.price)[0];
-  return best === cheapest ? [cheapest] : [cheapest, best];
+  const best = [...ok].sort((a, b) => (b.value ?? b.score) - (a.value ?? a.score) || a.price - b.price)[0];
+  return best === cheapest ? [best] : [best, cheapest];
 }
 
 export function answerText(query: string, name: string | null, found: Found[]): string {
@@ -49,7 +49,7 @@ export function answerText(query: string, name: string | null, found: Found[]): 
   found.forEach((f, i) => {
     const off = f.listPrice && f.listPrice > f.price ? Math.round((1 - f.price / f.listPrice) * 100) : 0;
     lines.push("",
-      `${found.length > 1 ? (i === 0 ? "💰 *Mais barato:* " : "⭐ *Mais confiável:* ") : ""}${f.title.slice(0, 90)}`,
+      `${found.length > 1 ? (i === 0 ? "⭐ *Melhor custo-benefício:* " : "💰 *Mais barato:* ") : ""}${f.title.slice(0, 90)}`,
       f.listPrice && off ? `De ~${brl(f.listPrice)}~ por *${brl(f.price)}* (-${off}%)` : `Por *${brl(f.price)}*`,
       `🛒 ${f.store}${f.official ? " • Loja oficial ✅" : ""}`,
       `👉 ${f.link}`);

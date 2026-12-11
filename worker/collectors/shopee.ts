@@ -102,6 +102,7 @@ export async function collectShopee(keyword: string, limit = 15, niche?: string,
         name: n.shopName,
         // shopType: 1 = Shopee Mall (oficial), 2 = Indicado (Star), 4 = Indicado+ (Star+)
         isOfficial: !!n.shopType?.includes(1),
+        level: n.shopType?.includes(1) ? "mall" : n.shopType?.includes(4) ? "indicado_plus" : n.shopType?.includes(2) ? "indicado" : undefined,
         rating: n.shopType?.some((t) => t === 2 || t === 4) ? 4.8 : undefined,
       },
       productRating: Number(n.ratingStar) || undefined,

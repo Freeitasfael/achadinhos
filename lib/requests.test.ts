@@ -19,14 +19,14 @@ describe("pedido no grupo", () => {
     expect(parseRequest("procuro https://shopee.com.br/x")).toBeNull();
     expect(parseRequest("procuro um presente para minha mãe que goste de jardinagem e plantas de casa")).toBeNull(); // longo demais
   });
-  it("escolhe a mais barata confiável e a de maior nota", () => {
+  it("escolhe a de melhor custo-benefício e a mais barata confiável", () => {
     const r = [
       { price: 50, score: 70, approved: true, affiliateUrl: "a" },
       { price: 40, score: 60, approved: false, affiliateUrl: "b" },
       { price: 80, score: 95, approved: true, affiliateUrl: "c" },
       { price: 60, score: 99, approved: true },
     ];
-    expect(pickOptions(r).map((x) => x.affiliateUrl)).toEqual(["a", "c"]);
+    expect(pickOptions(r).map((x) => x.affiliateUrl)).toEqual(["c", "a"]);
     expect(pickOptions([r[0]])).toHaveLength(1);
     expect(pickOptions([r[1]])).toHaveLength(0);
   });
@@ -34,6 +34,7 @@ describe("pedido no grupo", () => {
     expect(isAccessoryFor("50 Forma Air Fryer Descartável Protetora", "air fryer")).toBe(true);
     expect(isAccessoryFor("Tapete Redondo Air Fryer Silicone", "air fryer")).toBe(true);
     expect(isAccessoryFor("Botão Airfryer Regulador Timer", "air fryer")).toBe(true);
+    expect(isAccessoryFor("Kit 4 Cestos Silicone Air Fryer Antiaderente", "air fryer")).toBe(true);
     expect(isAccessoryFor("Air Fryer Elgin Facilita Fry 3,5L 1400W", "air fryer")).toBe(false);
     expect(isAccessoryFor("Capa de Chuva Motoqueiro", "capa de chuva")).toBe(false);
   });

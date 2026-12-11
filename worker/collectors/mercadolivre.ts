@@ -68,6 +68,13 @@ export function parseReais(label?: string | null): number | undefined {
 }
 
 /** "Mais de 100mil produtos vendidos" / "+500 vendidos" → 100000 / 500 */
+/** "Classificação 4,8 de 5 estrelas" ou "4.8 | +10mil vendidos" → 4.8 */
+export function parseRating(text?: string | null): number | undefined {
+  const m = text?.match(/Classifica\S*\s+(?:de\s+)?(\d(?:[.,]\d+)?)\s+de\s+5/i) ?? text?.match(/(?:^|\s)([1-5][.,]\d)\s*(?:\||\(|estrelas)/i);
+  const n = m ? Number(m[1].replace(",", ".")) : NaN;
+  return n > 0 && n <= 5 ? n : undefined;
+}
+
 export function parseSold(text?: string | null): number | undefined {
   const m = text?.match(/(\d+(?:[.,]\d+)?)\s*(mil)?\s*(?:produtos\s+)?vendid/i);
   if (!m) return undefined;
@@ -154,7 +161,6 @@ function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean 
     const list = parseReais(c.prevLabel);
     const hint = itemIdFromCard(c.ids, mlId(c.href));
     if (hint) itemHint.set(mlId(c.href)!, hint);
-    const rating = c.a11y.match(/ClassificaS*s+([d.,]+)s+des+5/i)?.[1];
     return {
       marketplace: "mercadolivre",
       externalId: mlId(c.href)!,
@@ -163,8 +169,8 @@ function cardsToOffers(cards: Card[], limit: number, keep: (c: Card) => boolean 
       url: cleanMlUrl(c.href),
       price,
       listPrice: list && list > price ? list : undefined,
-      seller: { externalId: c.seller || "desconhecido", name: c.seller, isOfficial: c.official },
-      productRating: rating ? Number(rating.replace(",", ".")) : undefined,
+      seller: { externalId: c.seller || "desconhecido", name: c.seller, isOfficial: c.official, level: c.official ? "oficial" : undefined },
+      productRating: parseRating(c.a11y),
       productSales: parseSold(c.a11y),
       freeShipping: /gr[aá]tis/i.test(c.ship) || undefined,
       full: /\bfull\b/i.test(c.ship) || undefined,
@@ -248,7 +254,8 @@ export function isAccessoryFor(title: string, query: string): boolean {
     .some((p) => t.includes(" " + p))) return true;
   // título que começa com uma peça/acessório que não foi o que a pessoa buscou: "50 Forma Air Fryer", "Tapete Air Fryer"
   const head = titleWords(title)[0];
-  return !!head && ACCESSORY_HEADS.has(head) && !q.split(" ").includes(head);
+  const sing = head?.replace(/s$/, ""); // "cestos" → "cesto"
+  return !!head && (ACCESSORY_HEADS.has(head) || ACCESSORY_HEADS.has(sing!)) && !q.split(" ").some((w) => w.replace(/s$/, "") === sing);
 }
 const ACCESSORY_HEADS = new Set(["cesto", "forma", "formas", "tapete", "botao", "capa", "capinha", "pelicula", "suporte", "cabo", "papel",
   "refil", "filtro", "protetor", "adesivo", "case", "pulseira", "tampa", "grade", "bandeja", "resistencia", "controle", "borracha", "vedacao"]);
@@ -257,12 +264,19 @@ const ACCESSORY_HEADS = new Set(["cesto", "forma", "formas", "tapete", "botao", 
  * Busca no ML: pega os resultados mais relevantes (produtos de verdade), tira acessórios e ordena do menor para o maior preço. Lê a reputação dos vendedores que não são loja oficial.
  * Uma busca = 1 página de resultados + até `limit` páginas de produto (só vendedores não oficiais).
  */
-export async function searchMercadoLivre(query: string, limit = 12): Promise<RawOffer[]> {
+/** Faixa de preço na busca do ML: "_PriceRange_100-500" (0 = sem limite daquele lado) */
+export function mlPriceRange(min?: number, max?: number): string {
+  if (!min && !max) return "";
+  return `_PriceRange_${Math.floor(min || 0)}-${max ? Math.ceil(max) : 0}`;
+}
+
+export async function searchMercadoLivre(query: string, limit = 12, price: { min?: number; max?: number } = {}): Promise<RawOffer[]> {
   const slug = mlSearchSlug(query);
   if (!slug) return [];
   return withContext(async (ctx) => {
     const page = await ctx.newPage();
-    await page.goto(`https://lista.mercadolivre.com.br/${slug}_NoIndex_True`, { waitUntil: "domcontentloaded" });
+    // mesma 1 página de busca; com faixa de preço o próprio ML já filtra (não aumenta o número de acessos)
+    await page.goto(`https://lista.mercadolivre.com.br/${slug}${mlPriceRange(price.min, price.max)}_NoIndex_True`, { waitUntil: "domcontentloaded" });
     checkCaptcha(page.url());
     const cards = await readCards(page);
     const offers = cardsToOffers(cards, 50, (c) => titleMatches(c.title, query) && !isAccessoryFor(c.title, query))
@@ -344,6 +358,7 @@ async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
     if (pct) offer.commissionRate = pct / 100;
     if (info.seller) { offer.seller.name = info.seller.replace(/^Vendido por\s*/i, ""); offer.seller.externalId = offer.seller.name; }
     offer.seller.rating = info.platinum || info.gold ? 4.9 : info.lider || info.good ? 4.6 : undefined;
+    offer.seller.level = info.platinum ? "platinum" : info.gold ? "gold" : info.lider ? "lider" : undefined;
     if (info.sales) offer.seller.sales = Number(info.sales[0].replace(/\./g, "")) * (info.sales[1] ? 1000 : 1);
     else if (info.platinum) offer.seller.sales = 10000;
   } catch (e) {
