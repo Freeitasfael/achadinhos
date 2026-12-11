@@ -275,7 +275,6 @@ every("*/2 * * * *", "imagens das campanhas", makeCampaignImages);
 async function shopeeCoupons() {
   if (!shopeeEnabled()) return;
   const list = await shopeeCampaigns().catch(async (e) => { await alert(`Cupons da Shopee: ${(e as Error).message}`, "warn"); throw e; });
-  if (!list.length) await alert("Cupons da Shopee: a API não devolveu nenhuma campanha ativa agora", "warn");
   const n = await saveAutoCoupons("shopee", list.map((c) => ({
     ext_id: c.originalLink || c.offerName, title: c.offerName, link: c.offerLink, image_url: c.imageUrl,
     valid_until: c.periodEndTime ? new Date(c.periodEndTime * 1000).toISOString() : null,

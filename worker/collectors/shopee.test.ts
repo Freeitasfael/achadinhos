@@ -19,3 +19,11 @@ describe("shopee", () => {
     expect(discountFraction(null)).toBe(0);
   });
 });
+
+import { isRealCampaign } from "./shopee";
+describe("campanhas da Shopee", () => {
+  it("página de categoria não é campanha", () => {
+    expect(isRealCampaign("- - Audio")).toBe(false);
+    expect(isRealCampaign("12.12 Frete Grátis + Cupons")).toBe(true);
+  });
+});

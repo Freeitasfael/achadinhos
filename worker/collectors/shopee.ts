@@ -134,5 +134,10 @@ export async function shopeeCampaigns(limit = 20): Promise<ShopeeCampaign[]> {
     `{ shopeeOfferV2(sortType: 2, page: 1, limit: ${limit}) { nodes { offerName offerLink originalLink imageUrl periodEndTime commissionRate } } }`,
   );
   const now = Date.now() / 1000;
-  return (data.shopeeOfferV2?.nodes || []).filter((n) => n.offerLink && (!n.periodEndTime || n.periodEndTime > now));
+  return (data.shopeeOfferV2?.nodes || []).filter((n) => n.offerLink && (!n.periodEndTime || n.periodEndTime > now) && isRealCampaign(n.offerName));
+}
+
+/** A API também devolve páginas de categoria ("- - Audio", "- - Beauty"): isso não é cupom nem campanha */
+export function isRealCampaign(name: string): boolean {
+  return !!name && !/^\s*-/.test(name) && /[a-zà-ú]{3}/i.test(name);
 }
