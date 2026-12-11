@@ -283,3 +283,10 @@ img.th{width:56px;height:56px;object-fit:cover;border-radius:8px}
 
 /* caixa de marcar sempre no tamanho normal (a regra "label input" deixava gigante) */
 input[type=checkbox],input[type=radio],label input[type=checkbox],label input[type=radio]{display:inline-block;width:auto;height:auto;margin:0 6px 0 0;vertical-align:middle;cursor:pointer;accent-color:var(--text)}
+
+/* Campanhas: semana com imagem */
+.camps{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.camp{display:grid;gap:10px;align-content:start}
+.camp .cimg img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r);border:1px solid var(--line)}
+.camp .cph{aspect-ratio:2/1;display:grid;place-items:center;background:var(--muted);border-radius:var(--r);color:var(--dim);font-size:13px}
+.camp textarea{width:100%}

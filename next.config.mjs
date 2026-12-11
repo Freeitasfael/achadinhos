@@ -6,6 +6,7 @@ export default {
   images: { unoptimized: true },
   outputFileTracingRoot: root, // evita o Next pegar um package-lock.json de uma pasta acima
   serverExternalPackages: ["playwright", "baileys", "pino"],
+  experimental: { serverActions: { bodySizeLimit: "6mb" } }, // envio de imagem da campanha pelo painel
   poweredByHeader: false, // não anuncia "Next.js" para quem visita
   async headers() {
     return [{

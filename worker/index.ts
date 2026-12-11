@@ -4,6 +4,7 @@ import { enqueue, ingest, shortLink } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
 import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
 import { answerRequests } from "../lib/requests";
+import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/campaign-plan";
 import { shopeeEnabled } from "./collectors/shopee";
 import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
@@ -146,8 +147,9 @@ async function dispatch() {
 /** Campanhas aprovadas no painel: envia na hora marcada para todos os grupos ativos que recebem ofertas */
 async function sendCampaigns() {
   if ((await getSettings()).paused) return;
+  // imagem ainda sendo gerada: espera (até ela ficar pronta ou falhar)
   const { data: due } = await db.from("campaigns").select("*").eq("status", "approved")
-    .lte("send_at", new Date().toISOString()).order("send_at").limit(3);
+    .lte("send_at", new Date().toISOString()).or("image_status.is.null,image_status.neq.pending").order("send_at").limit(3);
   for (const c of due || []) {
     // reserva (evita envio duplo se duas cópias do robô rodarem juntas)
     const { data: claimed } = await db.from("campaigns").update({ status: "sending" })
@@ -263,6 +265,10 @@ every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
 every("5,35 * * * *", "parecidos", dedupe); // logo depois de cada coleta
 every("*/5 * * * *", "enquete", weeklyPoll);
+// campanhas com IA: monta os rascunhos pedidos no painel, gera as imagens e o planejamento automático de domingo
+every("* * * * *", "campanhas IA", runPendingPlans);
+every("*/2 * * * *", "imagens das campanhas", makeCampaignImages);
+every("*/30 * * * *", "campanhas da semana", async () => { if (await autoWeeklyPlan()) log("campanhas da semana: rascunhos pedidos à IA"); });
 // pedido no grupo ("procuro air fryer"): responde quando a busca nas lojas termina
 every("* * * * *", "pedidos", async () => {
   const groupNum = new Map<string, number | null>();

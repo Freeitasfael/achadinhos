@@ -1,0 +1,80 @@
+/**
+ * Chaves e configurações das integrações (lojas e IA), editáveis no painel (Configurações → Integrações).
+ * - Guardadas no banco CRIPTOGRAFADAS (AES-256-GCM). A chave da criptografia vem de SECRETS_KEY ou,
+ *   se não existir, da chave de serviço do Supabase (que nunca fica no banco).
+ * - Sem valor no painel, vale o .env (o jeito antigo continua funcionando).
+ * - O painel nunca mostra a chave de volta: só "configurada" e os 4 últimos caracteres.
+ */
+import crypto from "node:crypto";
+import { db } from "./db";
+
+/** Tudo o que pode ser configurado no painel (nome = mesmo nome da variável do .env) */
+export const SECRET_NAMES = [
+  "SHOPEE_APP_ID", "SHOPEE_SECRET", "ML_TAG", "AMAZON_TAG",
+  "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
+] as const;
+export const SETTING_NAMES = ["TEXT_PROVIDER", "TEXT_MODEL", "IMAGE_PROVIDER", "IMAGE_MODEL", "COPY_AI", "AI_IMAGES"] as const;
+export type SecretName = (typeof SECRET_NAMES)[number];
+export type SettingName = (typeof SETTING_NAMES)[number];
+type Name = SecretName | SettingName;
+const isSecret = (n: string) => (SECRET_NAMES as readonly string[]).includes(n);
+
+function cipherKey(): Buffer {
+  const base = process.env.SECRETS_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!base) throw new Error("sem SECRETS_KEY/SUPABASE_SERVICE_ROLE_KEY para proteger as chaves");
+  return crypto.createHash("sha256").update(`achadinhos-chaves|${base}`).digest();
+}
+
+export function encrypt(plain: string, key = cipherKey()): string {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const enc = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".");
+}
+export function decrypt(blob: string, key = cipherKey()): string {
+  const [iv, tag, enc] = blob.split(".").map((p) => Buffer.from(p, "base64"));
+  const d = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(enc), d.final()]).toString("utf8");
+}
+
+let cache: { at: number; map: Map<string, string> } | null = null;
+async function load(): Promise<Map<string, string>> {
+  if (cache && Date.now() - cache.at < 60_000) return cache.map;
+  const map = new Map<string, string>();
+  const { data } = await db.from("integration_keys").select("name, value");
+  for (const r of data || []) {
+    try { map.set(r.name, isSecret(r.name) ? decrypt(r.value) : r.value); } catch { /* chave da criptografia mudou: ignora */ }
+  }
+  cache = { at: Date.now(), map };
+  return map;
+}
+
+/** Valor da configuração: painel primeiro, depois .env */
+export async function getKey(name: Name): Promise<string | undefined> {
+  const v = (await load().catch(() => new Map<string, string>())).get(name);
+  return v || process.env[name] || undefined;
+}
+
+/** Guarda (ou apaga, com valor vazio) uma configuração do painel */
+export async function setKey(name: Name, value: string) {
+  const v = value.trim();
+  if (!v) await db.from("integration_keys").delete().eq("name", name);
+  else await db.from("integration_keys").upsert({ name, value: isSecret(name) ? encrypt(v) : v, updated_at: new Date().toISOString() });
+  cache = null;
+}
+
+/** Para o painel: de onde vem cada chave e o final dela (nunca a chave inteira) */
+export async function keyStatus(): Promise<Record<string, { source: "painel" | "env" | "nenhum"; hint?: string; value?: string }>> {
+  const map = await load().catch(() => new Map<string, string>());
+  const out: Record<string, { source: "painel" | "env" | "nenhum"; hint?: string; value?: string }> = {};
+  for (const n of [...SECRET_NAMES, ...SETTING_NAMES]) {
+    const v = map.get(n) || process.env[n];
+    const source = map.get(n) ? "painel" : process.env[n] ? "env" : "nenhum";
+    out[n] = isSecret(n) ? { source, hint: v ? `…${v.slice(-4)}` : undefined } : { source, value: v };
+  }
+  return out;
+}
+
+/** Limpa o cache (depois de salvar no painel, o robô usa em até 1 min) */
+export function clearKeyCache() { cache = null; }
