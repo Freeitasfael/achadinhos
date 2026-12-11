@@ -4,6 +4,7 @@ import { enqueue, ingest, shortLink } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
 import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
 import { answerRequests } from "../lib/requests";
+import { radarCopyRender } from "./radar";
 import { dailyCouponPosts, saveAutoCoupons } from "../lib/coupons-auto";
 import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/campaign-plan";
 import { shopeeCampaigns, shopeeEnabled } from "./collectors/shopee";
@@ -279,6 +280,8 @@ every("20 */6 * * *", "cupons Shopee", async () => {
   })));
   log(`cupons Shopee: ${n} campanhas`);
 });
+// radar de concorrentes: posts marcados para copiar (Shopee e Amazon aqui; ML no PC)
+every("*/2 * * * *", "radar", async () => { const n = await radarCopyRender(); if (n) log(`radar: ${n} post(s) copiado(s) para a fila`); });
 every("*/10 * * * *", "posts de cupons", async () => { const n = await dailyCouponPosts(); if (n) log(`cupons: ${n} post(s) montado(s)`); });
 every("*/30 * * * *", "campanhas da semana", async () => { if (await autoWeeklyPlan()) log("campanhas da semana: rascunhos pedidos à IA"); });
 // pedido no grupo ("procuro air fryer"): responde quando a busca nas lojas termina

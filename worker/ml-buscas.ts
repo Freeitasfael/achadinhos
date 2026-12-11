@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { mlEnabled } from "./collectors/mercadolivre";
 import { log } from "./collect";
 import { processSearches } from "./search";
+import { radarCopyMl } from "./radar";
 
 const PAUSE_FILE = "./ml-pausa.txt"; // o mesmo da coleta: captcha/login pausa as duas coisas
 const PAUSE_MS = 6 * 60 * 60 * 1000;
@@ -18,6 +19,9 @@ async function main() {
     log("busca ML: captcha/login, robô pausado por 6 h", e.message);
     fs.writeFileSync(PAUSE_FILE, String(Date.now() + PAUSE_MS));
   });
+  // radar de concorrentes: posts do ML marcados para copiar (sem pendência, não abre o ML)
+  const n = await radarCopyMl();
+  if (n) log(`radar: ${n} post(s) do ML copiado(s) para a fila`);
 }
 
 main().catch((e) => log("erro nas buscas do ML", e)).finally(() => process.exit(0));

@@ -6,7 +6,7 @@ import { Icon, type IconName } from "@/lib/icons";
 const GROUPS: [string, [string, IconName, string][]][] = [
   ["Visão geral", [["/", "painel", "Painel"], ["/desempenho", "alvo", "Desempenho"], ["/calendario", "calendario", "Calendário"]]],
   ["Ofertas", [["/fila", "fila", "Fila de posts"], ["/ofertas", "escudo", "Avaliadas"], ["/busca", "busca", "Buscar produto"], ["/amazon", "caixa", "Amazon"]]],
-  ["Grupo", [["/campanhas", "campanha", "Campanhas"], ["/cupons", "cupom", "Cupons"], ["/grupos", "grupos", "Grupos e filas"], ["/whatsapp", "chat", "WhatsApp"]]],
+  ["Grupo", [["/campanhas", "campanha", "Campanhas"], ["/cupons", "cupom", "Cupons"], ["/radar", "radar", "Radar"], ["/grupos", "grupos", "Grupos e filas"], ["/whatsapp", "chat", "WhatsApp"]]],
   ["Sistema", [["/config", "config", "Configurações"]]],
 ];
 

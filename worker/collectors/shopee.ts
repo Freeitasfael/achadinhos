@@ -84,7 +84,22 @@ export async function collectShopee(keyword: string, limit = 15, niche?: string,
               ratingStar sales shopId shopName shopType commissionRate }
       pageInfo { page limit hasNextPage } } }`
   );
-  return data.productOfferV2.nodes.map((n) => {
+  return data.productOfferV2.nodes.map((n) => toRaw(n, niche));
+}
+
+/** Um produto pelo id (radar de concorrentes: o link deles vira o nosso) */
+export async function shopeeItem(itemId: string, shopId?: string): Promise<RawOffer | null> {
+  const data = await gql<{ productOfferV2: { nodes: Node[] } }>(
+    `{ productOfferV2(itemId: ${Number(itemId)}${shopId ? `, shopId: ${Number(shopId)}` : ""}, page: 1, limit: 1) {
+      nodes { itemId productName imageUrl productLink offerLink priceMin priceMax priceDiscountRate
+              ratingStar sales shopId shopName shopType commissionRate } } }`
+  );
+  const n = data.productOfferV2.nodes[0];
+  return n ? toRaw(n) : null;
+}
+
+function toRaw(n: Node, niche?: string): RawOffer {
+  {
     const price = Number(n.priceMin);
     const off = discountFraction(n.priceDiscountRate);
     return {
@@ -109,7 +124,7 @@ export async function collectShopee(keyword: string, limit = 15, niche?: string,
       productSales: n.sales,
       commissionRate: discountFraction(n.commissionRate) || undefined,
     } satisfies RawOffer;
-  });
+  }
 }
 
 /** Campanhas oficiais da Shopee (cupons, frete grátis, datas) com link de afiliado — para o post de cupons */

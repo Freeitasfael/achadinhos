@@ -8,6 +8,7 @@ import { db } from "./db";
 import { phoneOf } from "./track";
 import { offerGroups } from "./perf";
 import { onGroupText } from "./requests";
+import { radarCapture } from "./radar";
 
 type Row = { group_id: string; jid: string; phone: string | null; kind: string; emoji?: string | null; target_msg_id?: string | null; at: string; name?: string | null };
 
@@ -33,6 +34,8 @@ async function resolvePhone(sock: WASocket, jid: string, alt?: string | null) {
 async function onMessage(sock: WASocket, m: WAMessage) {
   const chat = m.key.remoteJid;
   if (!chat?.endsWith("@g.us") || m.key.fromMe || !m.message) return;
+  // grupo de concorrente seguido no Radar: só guarda o post (não conta como engajamento nosso)
+  if (await radarCapture(sock, m).catch((e) => { console.log("[radar]", (e as Error).message); return false; })) return;
   const gid = await groupId(chat); if (!gid) return;
   const jid = m.key.participant; if (!jid) return;
   const phone = await resolvePhone(sock, jid, (m.key as { participantAlt?: string }).participantAlt);
