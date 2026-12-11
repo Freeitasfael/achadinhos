@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSettings, MIN_INTERVAL_MIN, nicheText, parseNicheText } from "@/lib/settings";
+import { achadoConfig, autoPeak, MIN_CLICKS } from "@/lib/achado";
 export const dynamic = "force-dynamic";
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -16,6 +17,16 @@ async function saveGeneral(form: FormData) {
   if (!(pct > 0 && pct <= 50)) redirect("/config?erro=" + encodeURIComponent("Comissão padrão deve ser de 0,1 a 50%."));
   const { error } = await db.from("settings")
     .update({ min_score: minScore, niche_keywords: nk, default_commission_pct: pct, updated_at: new Date().toISOString() }).eq("id", 1);
+  if (error) redirect("/config?erro=" + encodeURIComponent(error.message));
+  revalidatePath("/config");
+  redirect("/config?ok=1");
+}
+
+async function saveAchado(form: FormData) {
+  "use server";
+  const hour = String(form.get("hour") || "");
+  const { error } = await db.from("settings")
+    .update({ achado_on: form.get("on") === "on", achado_hour: hour ? Number(hour) : null }).eq("id", 1);
   if (error) redirect("/config?erro=" + encodeURIComponent(error.message));
   revalidatePath("/config");
   redirect("/config?ok=1");
@@ -41,7 +52,15 @@ async function saveQueue(form: FormData) {
 
 export default async function Config({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const sp = await searchParams;
-  const [cfg, { data: queues }] = await Promise.all([getSettings(), db.from("queues").select("*").order("name")]);
+  const [cfg, { data: queues }, achado, peak, { data: lastAchado }] = await Promise.all([
+    getSettings(), db.from("queues").select("*").order("name"), achadoConfig(), autoPeak(),
+    db.from("sends").select("sent_at, offer_id, offers(products(title))").eq("highlight", true).order("sent_at", { ascending: false }).limit(1),
+  ]);
+  const la = lastAchado?.[0] as unknown as { sent_at: string; offer_id: string; offers: { products: { title: string } | null } | null } | undefined;
+  const { data: laLinks } = la ? await db.from("short_links").select("code").eq("offer_id", la.offer_id) : { data: [] };
+  const { count: laClicks } = laLinks?.length
+    ? await db.from("clicks").select("id", { count: "exact", head: true }).eq("bot", false).in("code", laLinks.map((l) => l.code))
+    : { count: 0 };
   const niches = Object.keys(cfg.nicheKeywords);
   return (
     <>
@@ -67,6 +86,28 @@ export default async function Config({ searchParams }: { searchParams: Promise<{
             no Mercado Livre e na Amazon o nicho é escolhido pelo título. Uma fila com o mesmo nicho recebe essas ofertas.</div>
           <textarea name="keywords" rows={8} defaultValue={nicheText(cfg.nicheKeywords)} style={{ width: "100%" }} />
         </label>
+        <div><button className="primary">Salvar</button></div>
+      </form>
+
+      <h2>Achado do dia</h2>
+      <form action={saveAchado} className="card" style={{ display: "grid", gap: 12 }}>
+        <div className="mut">1 vez por dia, no horário em que o grupo mais clica, o post da vez vira o <b>🏆 ACHADO DO DIA</b>:
+          o produto de melhor nota com pelo menos 20% de desconto. Não é post a mais: ocupa a vez de um post normal.</div>
+        <label><input name="on" type="checkbox" defaultChecked={achado.on} /> ligado</label>
+        <label>
+          <b>Horário</b>
+          <div className="mut">
+            {peak.clicks >= MIN_CLICKS
+              ? `Automático: ${peak.hour}h é a hora com mais cliques nos últimos 14 dias (${peak.clicks} cliques).`
+              : `Automático: ${peak.hour}h por enquanto. Com ${MIN_CLICKS} cliques em 14 dias (hoje ${peak.clicks}) passa a seguir a hora com mais cliques.`}
+          </div>
+          <select name="hour" defaultValue={achado.hour ?? ""}>
+            <option value="">automático ({peak.hour}h)</option>
+            {Array.from({ length: 14 }, (_, i) => i + 8).map((h) => <option key={h} value={h}>{h}h</option>)}
+          </select>
+        </label>
+        {la && <div className="mut">Último: {new Date(la.sent_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}
+          {" · "}{la.offers?.products?.title?.slice(0, 60)} · {laClicks ?? 0} cliques</div>}
         <div><button className="primary">Salvar</button></div>
       </form>
 

@@ -15,6 +15,7 @@ import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
 import { resolveGeo } from "../lib/geo";
 import { refreshWeights } from "../lib/perf";
 import { pruneOldQueue, rankedQueue } from "../lib/ranking";
+import { achadoDue, achadoHeader, claimAchado, discountOf, lowestSeen, MIN_DISCOUNT } from "../lib/achado";
 import { dedupeQueue } from "../lib/dedupe-queue";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
@@ -90,9 +91,14 @@ async function dispatch() {
       const p = (r as unknown as { offers: { products: P } | null }).offers?.products;
       return { id: String(i), title: p?.title ?? "", category: p?.category, marketplace: p?.marketplace };
     });
-    // sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
-    const choice = pickNext(head.map((h) => ({ id: h.id, title: h.offers?.products?.title ?? "", category: h.offers?.products?.category,
-      marketplace: h.offers?.products?.marketplace, price: h.offers?.price })), recent, (h) => score.get(h.id) ?? 1);
+    const mixItem = (h: (typeof head)[number]) => ({ id: h.id, title: h.offers?.products?.title ?? "", category: h.offers?.products?.category,
+      marketplace: h.offers?.products?.marketplace, price: h.offers?.price });
+    // achado do dia: na hora de pico, a vez vai para o de melhor nota com bom desconto (sem sorteio)
+    const achadoPool = (await achadoDue(now))
+      ? head.filter((h) => discountOf(Number(h.offers.price), h.offers.list_price) >= MIN_DISCOUNT) : [];
+    const achadoChoice = achadoPool.length ? pickNext(achadoPool.map(mixItem), recent) : undefined;
+    // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
+    const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1);
     const item = head.find((h) => h.id === choice?.id) ?? head[0];
 
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
@@ -105,6 +111,9 @@ async function dispatch() {
 
     const offer = item.offers; const product = offer.products;
     const photo = offer.ai_image_url || product.image_url; // foto da IA se já estiver pronta
+    const isAchado = !!achadoChoice && await claimAchado(now); // só 1 por dia, mesmo com 2 cópias do robô
+    const header = isAchado ? achadoHeader(await lowestSeen(product.id, Number(offer.price))) : "";
+    if (isAchado) log(`achado do dia: ${product.title.slice(0, 60)}`);
     for (const qg of q.queue_groups) {
       const g = qg.groups; if (!g?.active) continue;
       // segunda trava: esta oferta já foi enviada para este grupo? então não repete
@@ -112,11 +121,11 @@ async function dispatch() {
         .eq("offer_id", offer.id).eq("group_id", g.id).eq("status", "ok");
       if (already) continue;
       try {
-        const text = linkForGroup(offer.post_text, g.num); // link com o número do grupo: sabe de onde veio o clique
+        const text = header + linkForGroup(offer.post_text, g.num); // link com o número do grupo: sabe de onde veio o clique
         let waId: string | undefined;
         if (g.channel === "whatsapp") waId = await sendWhatsApp(g.external_id, text, photo);
         else await sendTelegram(g.external_id, text, photo);
-        await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, wa_msg_id: waId ?? null });
+        await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, wa_msg_id: waId ?? null, ...(isAchado ? { highlight: true } : {}) });
       } catch (e) {
         await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, status: "error", error: (e as Error).message });
         await alert(`Falha ao enviar para ${g.name}: ${(e as Error).message}`, "error");
