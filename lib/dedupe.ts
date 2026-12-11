@@ -2,6 +2,7 @@
  * Filtro de "mais do mesmo" da fila: produtos do mesmo tipo (ex.: 6 parafusadeiras) viram um grupo
  * e só fica o que rende mais comissão (preço × % de comissão). Pedido do usuário em 10/12/2026.
  */
+import { fold } from "./text";
 export interface DedupeItem {
   offerId: string;
   title: string;
@@ -21,19 +22,13 @@ const STOP = new Set(("kit com sem para pra de da do das dos uma um the and pro 
   "promocao oferta frete gratis cor pcs pecas unidade unidades distribuidor autorizado").split(" "));
 
 export function titleWords(t: string): string[] {
-  return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ")
+  return fold(t).replace(/[^a-z0-9]+/g, " ")
     .split(" ").filter((w) => w.length > 2 && !STOP.has(w) && !/^\d/.test(w));
 }
 
 /** tipo do produto: as 2 primeiras palavras que importam ("parafusadeira furadeira", "jogo panelas") */
 export function productKey(title: string): string {
   return titleWords(title).slice(0, 2).join(" ");
-}
-
-/** mesmo tipo de produto (juntar por "palavras em comum" encadeava demais: iPhone ia parar junto com kit de ferramentas) */
-export function sameKind(a: string, b: string): boolean {
-  const k = productKey(a);
-  return k.includes(" ") && k === productKey(b);
 }
 
 /** palavra sem plural simples ("panos" → "pano", "almofadas" → "almofada") */

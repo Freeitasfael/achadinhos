@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
+import { brl } from "@/lib/ui";
 import { shopeeEnabled } from "@/worker/collectors/shopee";
 import AutoRefresh from "../whatsapp/refresh";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,6 @@ interface Result {
 }
 
 const STORE: Record<string, string> = { mercadolivre: "Mercado Livre", shopee: "Shopee" };
-const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 async function search(form: FormData) {
   "use server";

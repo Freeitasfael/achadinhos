@@ -4,6 +4,7 @@ import { db, type RawOffer } from "./db";
 import { scoreOffer, type TrustResult } from "./trust";
 import { buildPost } from "./copy";
 import { repostBlockReason } from "./repost";
+import { fold } from "./text";
 
 /** Fluxo comum a todos os marketplaces: salvar → antigolpe → link curto → texto → filas */
 
@@ -64,7 +65,7 @@ const STOP = new Set(["de","da","do","das","dos","com","para","pra","sem","em","
 
 /** "Tenda Gazebo Sanfonada Articulada 3x3m" → "tenda-gazebo-sanfonada" (até 3 palavras, até 28 letras) */
 export function linkSlug(title: string): string {
-  const words = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const words = fold(title)
     .replace(/[^a-z0-9]+/g, " ").trim().split(" ")
     .filter((w) => w.length > 1 && !STOP.has(w) && !/^\d+$/.test(w));
   let out = "";

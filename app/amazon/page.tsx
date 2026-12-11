@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
+import { brl } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
 const LINK_RE = /https?:\/\/(?:[\w-]+\.)*(?:amazon\.com\.br|amzn\.to|a\.co)\/[^\s<>"']+/gi;
@@ -57,7 +58,7 @@ export default async function Amazon() {
             <tr key={l.id}>
               <td>{p?.image_url && <img className="th" src={p.image_url} alt="" />}</td>
               <td>{p?.title || <span className="mut">{l.url}</span>}
-                {o && <div className="mut">R$ {Number(o.price).toFixed(2)} · {(o.trust_reasons as string[]).join(" · ")}</div>}
+                {o && <div className="mut">{brl(o.price)} · {(o.trust_reasons as string[]).join(" · ")}</div>}
                 {l.error && <div className="bad">{l.error}</div>}</td>
               <td>{o ? <b className={o.trust_score >= cfg.minScore ? "ok" : "bad"}>{o.trust_score}</b> : "-"}</td>
               <td><span className="pill">{l.status === "pending" ? "processando" : l.status === "error" ? "erro" : STATUS[o?.status] || l.status}</span></td>

@@ -82,10 +82,6 @@ let retries = 0;
 let starting = false;
 const groupCache = new Map<string, { meta: GroupMetadata; at: number }>();
 
-export function whatsappEnabled() {
-  return !process.env.EVOLUTION_URL;
-}
-
 export async function startWhatsApp(): Promise<void> {
   if (starting) return;
   starting = true;

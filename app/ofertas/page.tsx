@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { commission, CommissionText } from "@/lib/ui";
+import { brl, commission, CommissionText } from "@/lib/ui";
 import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export default async function Ofertas() {
               <td>{p?.image_url && <img className="th" src={p.image_url} alt="" />}</td>
               <td>{p?.title}<div className="mut">{p?.marketplace} · {p?.sellers?.name}</div>
                 <div className="mut">{(o.trust_reasons as string[]).join(" · ")}</div></td>
-              <td>R$ {Number(o.price).toFixed(2)}{o.list_price && <div className="mut"><s>R$ {Number(o.list_price).toFixed(2)}</s></div>}</td>
+              <td>{brl(o.price)}{o.list_price && <div className="mut"><s>{brl(o.list_price)}</s></div>}</td>
               <td><CommissionText c={commission(o.price, o.commission_rate, cfg.defaultCommissionPct)} /></td>
               <td className={o.trust_score >= 70 ? "ok" : "bad"}><b>{o.trust_score}</b></td>
               <td><span className="pill">{STATUS[o.status]}</span></td>

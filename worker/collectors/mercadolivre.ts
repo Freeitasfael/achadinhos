@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { chromium, type BrowserContext } from "playwright";
 import type { RawOffer } from "../../lib/db";
+import { fold } from "../../lib/text";
 
 /**
  * Mercado Livre não tem API pública de afiliado.
@@ -227,7 +228,7 @@ export async function collectMercadoLivre(
 
 /** "Air Fryer 4L" → "air-fryer-4l" (formato da URL de busca do ML) */
 export function mlSearchSlug(query: string): string {
-  return query.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  return fold(query)
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 

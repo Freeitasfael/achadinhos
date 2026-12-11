@@ -3,6 +3,7 @@
  * o que for diferente dos últimos enviados (outra categoria e outro tipo de produto).
  * Ex.: entraram 5 aspiradores seguidos → saem espalhados no meio de outros produtos.
  */
+import { fold } from "./text";
 export interface MixItem { id: string; title: string; category?: string | null; marketplace?: string | null; price?: number | null }
 
 /** Quantos itens do começo da fila entram na escolha (o resto espera a vez) */
@@ -13,7 +14,7 @@ export const SAME_CATEGORY_GAP = 2;
 export const SIMILAR_GAP = 6;
 
 const words = (t: string) => new Set(
-  t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2),
+  fold(t).split(/[^a-z0-9]+/).filter((w) => w.length > 2),
 );
 
 /** títulos parecidos: metade ou mais das palavras em comum ("Aspirador Vertical Mondial" × "Aspirador De Pó Vertical Wap") */

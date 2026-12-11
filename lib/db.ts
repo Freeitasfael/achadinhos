@@ -11,6 +11,17 @@ export const db = new Proxy({} as SupabaseClient, {
   },
 });
 
+/** Lê todas as linhas de uma consulta, de 1000 em 1000 (o Supabase devolve no máximo 1000 por vez) */
+export async function fetchAll<T>(q: () => { range: (a: number, b: number) => PromiseLike<{ data: any; error: any }> }): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await q().range(i, i + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
 export type Marketplace = "shopee" | "amazon" | "mercadolivre";
 
 /** Oferta normalizada, independente do marketplace */

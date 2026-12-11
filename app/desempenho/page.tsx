@@ -1,6 +1,6 @@
-import { db } from "@/lib/db";
+import { db, fetchAll } from "@/lib/db";
 import { Icon } from "@/lib/icons";
-import { all, groupBy, offerGroups, offerStats } from "@/lib/perf";
+import { groupBy, offerGroups, offerStats } from "@/lib/perf";
 import { formatPhone } from "@/lib/track";
 import { Bars, brDate, Head, Kpi, STORE, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
@@ -22,8 +22,8 @@ export default async function Desempenho() {
   type C = { clicked_at: string; group_id: string | null; visitor: string | null; device: string | null; city: string | null; region: string | null };
   type I = { group_id: string; jid: string; phone: string | null; kind: string; at: string };
   const [clicks, inter, offers, weights, groups, members] = await Promise.all([
-    all<C>(() => db.from("clicks").select("clicked_at, group_id, visitor, device, city, region").eq("bot", false).gte("clicked_at", since).order("id")),
-    all<I>(() => db.from("interactions").select("group_id, jid, phone, kind, at").gte("at", since).order("id")),
+    fetchAll<C>(() => db.from("clicks").select("clicked_at, group_id, visitor, device, city, region").eq("bot", false).gte("clicked_at", since).order("id")),
+    fetchAll<I>(() => db.from("interactions").select("group_id, jid, phone, kind, at").gte("at", since).order("id")),
     offerStats(DAYS),
     db.from("perf_weights").select("*"),
     offerGroups(),

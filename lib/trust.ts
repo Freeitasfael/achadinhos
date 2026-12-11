@@ -1,4 +1,5 @@
 import type { RawOffer } from "./db";
+import { fold } from "./text";
 
 /**
  * Filtro antigolpe. Score 0..100 + motivos.
@@ -32,7 +33,7 @@ export interface TrustInput {
 export interface TrustResult { score: number; blocked: boolean; reasons: string[] }
 
 /** minúsculas e sem acento: "Réplica" → "replica" */
-const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const norm = fold;
 
 export function domainOk(url: string): boolean {
   try {

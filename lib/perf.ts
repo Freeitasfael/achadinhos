@@ -3,22 +3,11 @@
  * um peso por categoria, loja e faixa de preço. A mistura usa esses pesos para escolher o próximo post.
  * Não muda quantos posts saem nem os horários — só QUAIS produtos ganham a vez.
  */
-import { db } from "./db";
+import { db, fetchAll } from "./db";
 import { priceBand, weightsFrom } from "./track";
 
 export const PERF_DAYS = 14;
 type Dim = "category" | "marketplace" | "price";
-
-/** Lê tudo de uma consulta, de 1000 em 1000 (limite do Supabase) */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function all<T>(q: () => { range: (a: number, b: number) => PromiseLike<{ data: any }> }): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; ; i += 1000) {
-    const { data } = await q().range(i, i + 999);
-    out.push(...(data || []));
-    if (!data || data.length < 1000) return out;
-  }
-}
 
 export type OfferInfo = { category: string; marketplace: string; price: number; title: string };
 
@@ -26,10 +15,10 @@ export type OfferInfo = { category: string; marketplace: string; price: number; 
 export async function offerStats(days = PERF_DAYS) {
   const since = new Date(Date.now() - days * 86400_000).toISOString();
   type S = { offer_id: string; offers: { price: number; products: { category: string | null; marketplace: string; title: string } | null } | null };
-  const sends = await all<S>(() => db.from("sends").select("offer_id, offers(price, products(category, marketplace, title))")
+  const sends = await fetchAll<S>(() => db.from("sends").select("offer_id, offers(price, products(category, marketplace, title))")
     .eq("status", "ok").gte("sent_at", since).order("sent_at"));
   type C = { short_links: { offer_id: string } | null };
-  const clicks = await all<C>(() => db.from("clicks").select("short_links(offer_id)").eq("bot", false).gte("clicked_at", since).order("id"));
+  const clicks = await fetchAll<C>(() => db.from("clicks").select("short_links(offer_id)").eq("bot", false).gte("clicked_at", since).order("id"));
   const offers = new Map<string, OfferInfo & { clicks: number }>();
   for (const s of sends) {
     const p = s.offers?.products; if (!p || offers.has(s.offer_id)) continue;

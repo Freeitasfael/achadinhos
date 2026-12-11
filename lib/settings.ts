@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { fold } from "./text";
 
 /** Palavras-chave por nicho: { "casa": ["air fryer", "panela"], ... } */
 export type NicheKeywords = Record<string, string[]>;
@@ -31,7 +32,7 @@ export async function getSettings(): Promise<Settings> {
   };
 }
 
-const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const norm = fold;
 
 /** Nicho do produto pelo título: o primeiro nicho com uma palavra-chave cujas palavras aparecem todas no título */
 export function nicheFor(title: string, nk: NicheKeywords): string | undefined {
