@@ -1,8 +1,9 @@
 import cron from "node-cron";
 import { db } from "../lib/db";
-import { enqueue, ingest } from "../lib/pipeline";
+import { enqueue, ingest, shortLink } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
-import { sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
+import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
+import { answerRequests } from "../lib/requests";
 import { shopeeEnabled } from "./collectors/shopee";
 import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
@@ -260,6 +261,15 @@ every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
 every("5,35 * * * *", "parecidos", dedupe); // logo depois de cada coleta
 every("*/5 * * * *", "enquete", weeklyPoll);
+// pedido no grupo ("procuro air fryer"): responde quando a busca nas lojas termina
+every("* * * * *", "pedidos", async () => {
+  const groupNum = new Map<string, number | null>();
+  const n = await answerRequests(replyWhatsApp, async (target, title, groupId) => {
+    if (!groupNum.has(groupId)) groupNum.set(groupId, (await db.from("groups").select("num").eq("id", groupId).single()).data?.num ?? null);
+    return linkForGroup(await shortLink(null, target, title), groupNum.get(groupId));
+  });
+  if (n) log(`pedidos do grupo: ${n} respondido(s)`);
+});
 every("50 * * * *", "fila velha", async () => { const n = await pruneOldQueue(); if (n) log(`fila: ${n} produtos velhos saíram`); });
 every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
 refreshWeights().catch((e) => log("desempenho", e));

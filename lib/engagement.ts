@@ -7,6 +7,7 @@ import type { WAMessage, WASocket } from "baileys";
 import { db } from "./db";
 import { phoneOf } from "./track";
 import { offerGroups } from "./perf";
+import { onGroupText } from "./requests";
 
 type Row = { group_id: string; jid: string; phone: string | null; kind: string; emoji?: string | null; target_msg_id?: string | null; at: string; name?: string | null };
 
@@ -47,6 +48,9 @@ async function onMessage(sock: WASocket, m: WAMessage) {
   } else if (!msg.protocolMessage && !msg.senderKeyDistributionMessage) {
     buffer.push({ group_id: gid, jid, phone, kind: "message", at, name: m.pushName });
   }
+  // pedido por resposta ("procuro air fryer"): o robô busca e responde depois (lib/requests.ts)
+  const text = msg.conversation ?? msg.extendedTextMessage?.text;
+  if (text && m.key.id) await onGroupText(gid, jid, m.pushName ?? null, m.key.id, text).catch((e) => console.log("[pedido]", (e as Error).message));
 }
 
 async function flush() {

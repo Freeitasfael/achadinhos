@@ -74,7 +74,7 @@ export function linkSlug(title: string): string {
 }
 
 /** Link curto com o nome do produto: /r/tenda-gazebo-sanfonada-k7 (2 letras no fim para não repetir) */
-export async function shortLink(offerId: string, target: string, title = "") {
+export async function shortLink(offerId: string | null, target: string, title = "") {
   let code = "";
   for (let i = 0; i < 5; i++) {
     code = `${linkSlug(title)}-${crypto.randomBytes(2).toString("hex").slice(0, i < 3 ? 2 : 4)}`;

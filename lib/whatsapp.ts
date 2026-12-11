@@ -173,6 +173,17 @@ export async function waSend(jid: string, caption: string, imageUrl?: string): P
   return (await s.sendMessage(jid, { text: caption }))?.key.id ?? undefined;
 }
 
+/** Resposta citando a mensagem de alguém (pedido no grupo) */
+export async function waReply(jid: string, text: string, quote: { id: string; participant: string; text: string }, imageUrl?: string): Promise<string | undefined> {
+  const s = requireOpen();
+  const quoted = { key: { remoteJid: jid, id: quote.id, participant: quote.participant, fromMe: false }, message: { conversation: quote.text } };
+  if (imageUrl) {
+    try { return (await s.sendMessage(jid, { image: { url: imageUrl }, caption: text }, { quoted }))?.key.id ?? undefined; }
+    catch (e) { log("imagem falhou, respondendo só com texto:", (e as Error).message); }
+  }
+  return (await s.sendMessage(jid, { text }, { quoted }))?.key.id ?? undefined;
+}
+
 /** Enquete com 1 escolha; devolve o id da mensagem (os votos chegam ligados a ele) */
 export async function waPoll(jid: string, name: string, values: string[], secret: Uint8Array): Promise<string | undefined> {
   const m = await requireOpen().sendMessage(jid, { poll: { name, values, selectableCount: 1, messageSecret: secret } });
@@ -202,6 +213,7 @@ setBridge({
   status: () => status,
   send: waSend,
   poll: waPoll,
+  reply: waReply,
   groups: waGroups,
   logout: waLogout,
 });

@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { RawOffer } from "./db";
+import { brl } from "./text";
 
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const STORE = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" } as const;
 
 /** Modelo da chamada com IA (pode trocar por COPY_MODEL no .env / Render) */

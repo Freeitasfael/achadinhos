@@ -23,6 +23,11 @@ async function search(form: FormData) {
   await db.from("searches").insert(stores.map((marketplace) => ({ query, marketplace })));
   revalidatePath("/busca");
 }
+async function toggleRequests(form: FormData) {
+  "use server";
+  await db.from("settings").update({ requests_on: form.get("on") === "1" }).eq("id", 1);
+  revalidatePath("/busca");
+}
 async function retry(form: FormData) {
   "use server";
   await db.from("searches").update({ status: "pending", error: null, results: null }).eq("id", String(form.get("id")));
@@ -36,10 +41,17 @@ async function remove(form: FormData) {
 
 export default async function Busca({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const { erro } = await searchParams;
-  const [{ data: rows }, cfg] = await Promise.all([
+  const [{ data: rows }, cfg, { data: reqs }, { data: st }] = await Promise.all([
     db.from("searches").select("*").order("created_at", { ascending: false }).limit(12),
     getSettings(),
+    db.from("group_requests").select("id, name, text, query, status, created_at, answered_at, error").order("created_at", { ascending: false }).limit(15),
+    db.from("settings").select("requests_on").eq("id", 1).single(),
   ]);
+  const reqOn = st?.requests_on ?? true;
+  const REQ: Record<string, [string, string]> = {
+    pending: ["buscando…", "pill"], answered: ["respondido", "pill ok"], nothing: ["não achou", "pill"],
+    limit: ["passou do limite", "pill bad"], error: ["erro", "pill bad"],
+  };
   const shopee = shopeeEnabled();
   const busy = rows?.some((r) => r.status === "pending" || r.status === "running");
 
@@ -61,6 +73,32 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
         </label>
         <button className="primary">Buscar</button>
       </form>
+
+      <section className="card" style={{ marginTop: 16 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <h2 style={{ margin: 0, flex: 1 }}>Pedidos no grupo</h2>
+          <span className={reqOn ? "pill ok" : "pill"}>{reqOn ? "ligado" : "desligado"}</span>
+          <form action={toggleRequests}><input type="hidden" name="on" value={reqOn ? "0" : "1"} /><button>{reqOn ? "Desligar" : "Ligar"}</button></form>
+        </div>
+        <p className="mut">Quando alguém escreve no grupo <b>“procuro air fryer”</b> (ou “alguém tem promo de…”, “tô procurando…”),
+          o robô faz esta mesma busca e responde citando a mensagem, com até 2 opções aprovadas no antigolpe.
+          Limite: 3 pedidos por pessoa e 30 por grupo por dia; respostas das 8h às 22h. O Mercado Livre depende do seu PC ligado
+          (se não responder em 8 min, vai só com a Shopee).</p>
+        {reqs?.length ? (
+          <table>
+            <thead><tr><th>Quando</th><th>Quem</th><th>Mensagem</th><th>Buscou</th><th>Situação</th></tr></thead>
+            <tbody>{reqs.map((r) => (
+              <tr key={r.id}>
+                <td>{new Date(r.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td>
+                <td>{r.name || "–"}</td>
+                <td>{r.text.slice(0, 80)}</td>
+                <td>{r.query}</td>
+                <td><span className={REQ[r.status]?.[1] ?? "pill"} title={r.error ?? ""}>{REQ[r.status]?.[0] ?? r.status}</span></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : <p className="mut">Nenhum pedido ainda.</p>}
+      </section>
 
       {rows?.map((s) => {
         const results = (s.results || []) as Result[];

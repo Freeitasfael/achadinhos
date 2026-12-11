@@ -1,7 +1,8 @@
 import { Icon, type IconName } from "./icons";
 
 // Peças visuais reaproveitadas pelas telas do painel
-export const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+import { brl } from "./text";
+export { brl };
 export const STORE: Record<string, string> = { shopee: "Shopee", mercadolivre: "Mercado Livre", amazon: "Amazon" };
 export const TZ = "America/Sao_Paulo";
 export const brDate = (iso: string, opts: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) =>

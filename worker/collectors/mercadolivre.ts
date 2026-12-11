@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { chromium, type BrowserContext } from "playwright";
 import type { RawOffer } from "../../lib/db";
 import { fold } from "../../lib/text";
+import { titleWords } from "../../lib/dedupe";
 
 /**
  * Mercado Livre não tem API pública de afiliado.
@@ -243,9 +244,14 @@ export function isAccessoryFor(title: string, query: string): boolean {
   const t = " " + mlSearchSlug(title).replace(/-/g, " ") + " ";
   const q = mlSearchSlug(query).replace(/-/g, " ");
   const first = q.split(" ")[0];
-  return [`para ${first}`, `p/ ${first}`, `compativel com ${first}`, `compativel ${first}`, `acessorio`, `acessorios`]
-    .some((p) => t.includes(" " + p));
+  if ([`para ${first}`, `p/ ${first}`, `compativel com ${first}`, `compativel ${first}`, `acessorio`, `acessorios`]
+    .some((p) => t.includes(" " + p))) return true;
+  // título que começa com uma peça/acessório que não foi o que a pessoa buscou: "50 Forma Air Fryer", "Tapete Air Fryer"
+  const head = titleWords(title)[0];
+  return !!head && ACCESSORY_HEADS.has(head) && !q.split(" ").includes(head);
 }
+const ACCESSORY_HEADS = new Set(["cesto", "forma", "formas", "tapete", "botao", "capa", "capinha", "pelicula", "suporte", "cabo", "papel",
+  "refil", "filtro", "protetor", "adesivo", "case", "pulseira", "tampa", "grade", "bandeja", "resistencia", "controle", "borracha", "vedacao"]);
 
 /**
  * Busca no ML: pega os resultados mais relevantes (produtos de verdade), tira acessórios e ordena do menor para o maior preço. Lê a reputação dos vendedores que não são loja oficial.
