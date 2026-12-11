@@ -96,12 +96,14 @@ async function dispatch() {
     const mixItem = (h: (typeof head)[number]) => ({ id: h.id, title: h.offers?.products?.title ?? "", category: h.offers?.products?.category,
       marketplace: h.offers?.products?.marketplace, price: h.offers?.price });
     // achado do dia: na hora de pico, a vez vai para o de melhor nota com bom desconto (sem sorteio)
-    const achadoPool = (await achadoDue(now))
+    // furou a fila no painel: esse sai agora, sem sorteio (o achado do dia fica para a próxima vez da hora)
+    const pinned = ranked[0].pin != null ? head.find((h) => h.id === ranked[0].id) : undefined;
+    const achadoPool = !pinned && (await achadoDue(now))
       ? head.filter((h) => discountOf(Number(h.offers.price), h.offers.list_price) >= MIN_DISCOUNT) : [];
     const achadoChoice = achadoPool.length ? pickNext(achadoPool.map(mixItem), recent) : undefined;
     // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
     const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1);
-    const item = head.find((h) => h.id === choice?.id) ?? head[0];
+    const item = pinned ?? head.find((h) => h.id === choice?.id) ?? head[0];
 
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
     // Evita envio duplo quando duas cópias do robô rodam juntas (troca de versão no Render).
