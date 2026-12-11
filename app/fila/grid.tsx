@@ -22,6 +22,15 @@ export default function FilaGrid({ items, draggable, actions }: { items: FilaIte
   const pointer = useRef({ y: 0 });
   useEffect(() => setOrder(items), [items]);
 
+  // a tela fica onde estava: o cartão que furou a fila sobe, mas você continua no mesmo ponto da lista
+  const keepY = useRef<number | null>(null);
+  const run = (fn: () => Promise<void>) => { keepY.current = window.scrollY; start(fn); };
+  useEffect(() => {
+    if (pending || keepY.current == null) return;
+    const y = keepY.current; keepY.current = null;
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }, [pending, items]);
+
   // rolagem automática quando o dedo/mouse chega perto da borda da tela
   useEffect(() => {
     if (!drag) return;
@@ -67,16 +76,16 @@ export default function FilaGrid({ items, draggable, actions }: { items: FilaIte
     <div className={`prods${pending ? " busy" : ""}`} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       {order.map((i, idx) => (
         <div key={i.id} data-qid={i.id} className={`qcard${drag === i.id ? " dragging" : ""}`}>
+          {draggable && <span className="qhandle" title="Segure e arraste" onPointerDown={(e) => onDown(e, i.id)}>⠿</span>}
           <Prod p={i.card}>
             <div className="qpos">
               <b>{draggable ? idx + 1 : i.pos}º</b>{i.pinned && <span title="Posição fixada por você"> 📌</span>}
-              {draggable && <span className="qhandle" title="Segure e arraste" onPointerDown={(e) => onDown(e, i.id)}>⠿</span>}
             </div>
             <div className="qbtns">
               {(draggable ? idx : i.pos - 1) > 0 &&
-                <button className="sm primary" disabled={pending} onClick={() => start(() => actions.toFront(i.id))}>⬆ Furar fila</button>}
-              {i.pinned && <button className="sm" disabled={pending} title="Volta para a ordem automática" onClick={() => start(() => actions.unpin(i.id))}>Soltar</button>}
-              <button className="sm ghost" disabled={pending} onClick={() => start(() => actions.remove(i.offerId))}>Tirar da fila</button>
+                <button className="sm primary" disabled={pending} onClick={() => run(() => actions.toFront(i.id))}>⬆ Furar fila</button>}
+              {i.pinned && <button className="sm" disabled={pending} title="Volta para a ordem automática" onClick={() => run(() => actions.unpin(i.id))}>Soltar</button>}
+              <button className="sm ghost" disabled={pending} onClick={() => run(() => actions.remove(i.offerId))}>Tirar da fila</button>
             </div>
           </Prod>
         </div>

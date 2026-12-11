@@ -265,13 +265,14 @@ img.th{width:56px;height:56px;object-fit:cover;border-radius:8px}
 }
 
 /* Fila: posição, furar fila e arrastar */
-.qcard{touch-action:auto;transition:transform .15s}
+.qcard{touch-action:auto;transition:transform .15s;position:relative}
+.prods:has(.qcard){overflow-anchor:none} /* o navegador não "segue" o cartão que mudou de lugar */
 .qcard.dragging{opacity:.55;transform:scale(.97)}
 .qcard.dragging .prod{border-color:var(--text);box-shadow:0 8px 24px rgba(20,20,15,.18)}
 .prods.busy{opacity:.7;pointer-events:none}
 .qpos{display:flex;align-items:center;gap:6px;font-size:13px}
 .qpos b{font-variant-numeric:tabular-nums}
-.qhandle{margin-left:auto;cursor:grab;touch-action:none;user-select:none;font-size:20px;line-height:1;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--muted)}
+.qhandle{position:absolute;top:8px;right:8px;z-index:2;cursor:grab;touch-action:none;user-select:none;font-size:13px;line-height:1;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);opacity:.85}
 .qhandle:active{cursor:grabbing}
 .qbtns{display:flex;flex-direction:column;gap:6px}
 .qbtns button{width:100%}
