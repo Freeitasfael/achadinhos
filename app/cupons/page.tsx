@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { domainOk } from "@/lib/trust";
 import { couponPost, type Coupon } from "@/lib/coupon";
-import { dailyCouponPosts } from "@/lib/coupons-auto";
+import { dailyCouponPosts, postLink } from "@/lib/coupons-auto";
 import { brDate, brl, Head, STORE, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
@@ -116,10 +116,14 @@ function Card({ c }: { c: Coupon }) {
 
 export default async function Cupons({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   const { msg } = await searchParams;
-  const [{ data }, { data: st }] = await Promise.all([
+  const [{ data }, { data: st }, { data: prodRows }] = await Promise.all([
     db.from("coupons").select("*").order("created_at", { ascending: false }).limit(300),
     db.from("settings").select("coupons_auto, coupons_approve, coupons_hour, coupons_last, ml_coupons_at, coupon_images").eq("id", 1).single(),
+    db.from("offers").select("id, price, coupon_price, coupon_text, post_text, status, created_at, products(title, image_url)")
+      .not("coupon_text", "is", null).gte("created_at", new Date(Date.now() - 3 * 864e5).toISOString()).order("created_at", { ascending: false }).limit(40),
   ]);
+  type CP = { id: string; price: number; coupon_price: number | null; coupon_text: string; post_text: string | null; status: string; created_at: string; products: { title: string; image_url: string | null } | null };
+  const withCoupon = (prodRows || []) as unknown as CP[];
   const imgs = (st?.coupon_images || {}) as Record<string, string>;
   const all = (data || []) as Coupon[];
   const now = new Date();
@@ -166,6 +170,26 @@ export default async function Cupons({ searchParams }: { searchParams: Promise<{
           ))}
         </div>
       </details>
+      <section className="card" style={{ marginBottom: 16 }}>
+        <h2 style={{ marginTop: 0 }}>🎟️ Produtos com cupom aplicável <span className="mut" style={{ fontSize: 13, fontWeight: 400 }}>(Mercado Livre, últimos 3 dias)</span></h2>
+        <p className="mut" style={{ marginTop: 0 }}>
+          O robô do seu PC abre a página dos produtos aprovados (até 3 por rodada, para não forçar o ML) e vê se tem cupom. Quando tem, o post da oferta ganha a linha
+          &quot;🎟️ Com cupom na página&quot; e o produto entra no post de cupons do ML — sempre com o <b>seu link de afiliado</b>, então dá comissão.
+        </p>
+        {!withCoupon.length ? <p className="mut">Nenhum ainda. Aparecem aqui depois das próximas coletas do ML.</p> : (
+          <table><thead><tr><th>Produto</th><th>Preço</th><th>Com cupom</th><th>Status</th></tr></thead><tbody>
+            {withCoupon.map((o) => (
+              <tr key={o.id}>
+                <td>{postLink(o.post_text) ? <a href={postLink(o.post_text)!} target="_blank">{o.products?.title?.slice(0, 70)}</a> : o.products?.title?.slice(0, 70)}</td>
+                <td>{brl(Number(o.price))}</td>
+                <td><b>{o.coupon_price ? brl(Number(o.coupon_price)) : "—"}</b><div className="mut" style={{ fontSize: 12 }}>{o.coupon_text.replace(/^🎟️\s*/, "").replace(/\*/g, "")}</div></td>
+                <td className="mut">{({ queued: "na fila", sent: "enviado", approved: "aprovado", rejected: "fora" } as Record<string, string>)[o.status] ?? o.status}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        )}
+      </section>
+
       <div className="kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 8 }}>
         {groups.map(([name, list], i) => <div key={name} className={`card kpi${i === 0 ? " tagged" : ""}`}><div className="big">{list.length}</div><div className="lbl">{name.toLowerCase()}</div></div>)}
       </div>

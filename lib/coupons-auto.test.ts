@@ -39,3 +39,17 @@ describe("cupons do Mercado Livre", () => {
     expect(couponsPost("amazon", [], null)).toBeNull();
   });
 });
+
+import { couponsPost as cp2, postLink } from "./coupons-auto";
+describe("produtos com cupom no post do ML", () => {
+  const prod = { title: "Cafeteira Nespresso Essenza Mini", price: 529.9, coupon_price: 489, coupon_text: "🎟️ Com cupom na página: *R$ 489,00*", link: "https://x.onrender.com/r/cafeteira-ab" };
+  it("entra com link de afiliado, mesmo sem cupom geral", () => {
+    const t = cp2("mercadolivre", [], null, [prod])!;
+    expect(t).toContain("Produtos com cupom aplicável");
+    expect(t).toContain("https://x.onrender.com/r/cafeteira-ab");
+    expect(cp2("mercadolivre", [], null, [])).toBeNull();
+  });
+  it("acha o link curto no texto do post", () => {
+    expect(postLink("🔥 x\n\n👉 https://a.onrender.com/r/fone-1a")).toBe("https://a.onrender.com/r/fone-1a");
+  });
+});

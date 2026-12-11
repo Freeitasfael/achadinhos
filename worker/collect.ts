@@ -7,7 +7,8 @@ import { mixedKeywords } from "../lib/season";
 const roundKeywords = (cfg: Settings, round: number, n: number) =>
   mixedKeywords(keywordsForRound(cfg.nicheKeywords, 0, Number.MAX_SAFE_INTEGER), round, n);
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
-import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled } from "./collectors/mercadolivre";
+import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled, mlProductCoupons } from "./collectors/mercadolivre";
+import { parseProductCoupon } from "../lib/product-coupon";
 
 export const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 export const alert = (message: string, level = "warn") => db.from("alerts").insert({ message, level });
@@ -57,6 +58,23 @@ async function recentlySeenMl(offers: RawOffer[]): Promise<Set<string>> {
 }
 
 /** Mercado Livre: robô com a sessão logada; devolve as aprovadas já com link de afiliado */
+/** Cupom aplicável na página dos aprovados do ML (até 3 por rodada, para não forçar o ML); captcha sobe para pausar o robô */
+async function productCoupons(list: Ingested[]) {
+  const some = list.slice(0, 3);
+  const found = await mlProductCoupons(some.map((p) => p.raw.url)).catch((e) => {
+    if (e instanceof CaptchaError) throw e;
+    log("cupom dos produtos do ML", e); return {} as Record<string, string | null>;
+  });
+  let n = 0;
+  for (const p of some) {
+    const c = parseProductCoupon(found[p.raw.url], p.raw.price);
+    if (!c) continue;
+    p.raw.coupon = c.text; p.raw.couponPrice = c.price; n++;
+    await db.from("offers").update({ coupon_text: c.text, coupon_price: c.price ?? null }).eq("id", p.offer.id);
+  }
+  if (some.length) log(`cupom na página: ${n} de ${some.length} produtos do ML`);
+}
+
 export async function collectMl(cfg: Settings): Promise<{ approved: Ingested[]; captcha: boolean }> {
   const approved: Ingested[] = [];
   try {
@@ -77,6 +95,7 @@ export async function collectMl(cfg: Settings): Promise<{ approved: Ingested[]; 
       await db.from("products").update({ affiliate_url: aff }).eq("id", p.product.id);
       approved.push(p);
     }
+    await productCoupons(approved);
     return { approved, captcha: false };
   } catch (e) {
     const captcha = e instanceof CaptchaError;

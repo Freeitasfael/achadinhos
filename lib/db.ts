@@ -51,5 +51,7 @@ export interface RawOffer {
   productSales?: number;
   freeShipping?: boolean;   // frete grátis (ML: card; Shopee: não informado pela API)
   full?: boolean;           // ML Full (entrega rápida pelo ML)
+  /** cupom aplicável na página do produto (linha pronta do post) e preço final com ele */
+  coupon?: string; couponPrice?: number;
   commissionRate?: number;  // fração (0.07 = 7%); Shopee informa na API, ML/Amazon não
 }

@@ -21,6 +21,7 @@ export async function buildPost(o: RawOffer, link: string): Promise<string> {
     ...(o.freeShipping || o.full
       ? [`📦 ${[o.freeShipping && "Frete grátis", o.full && "Enviado pelo Full (chega rápido)"].filter(Boolean).join(" • ")}`]
       : []),
+    ...(o.coupon ? [o.coupon] : []),
     "",
     `👉 ${link}`,
   ].join("\n");

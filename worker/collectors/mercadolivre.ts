@@ -380,6 +380,26 @@ export async function mlCouponCards(): Promise<string[][]> {
   });
 }
 
+/**
+ * Cupom aplicável na página de cada produto (bloco "ui-vpp-coupons"). Abre uma página por vez,
+ * com pausa de 4 a 7 s entre elas (ritmo de pessoa). Produto sem cupom volta null.
+ */
+export async function mlProductCoupons(urls: string[]): Promise<Record<string, string | null>> {
+  if (!urls.length) return {};
+  return withContext(async (ctx) => {
+    const page = await ctx.newPage();
+    const out: Record<string, string | null> = {};
+    for (const u of urls) {
+      await page.goto(u, { waitUntil: "domcontentloaded" });
+      checkCaptcha(page.url());
+      const box = page.locator(".ui-vpp-coupons").first();
+      out[u] = await box.waitFor({ timeout: 4000 }).then(() => box.innerText()).catch(() => null);
+      await jitter(4000, 7000);
+    }
+    return out;
+  });
+}
+
 export const ML_AFFILIATE_RE = /^https:\/\/meli\.la\/[A-Za-z0-9_-]+$/;
 
 /**

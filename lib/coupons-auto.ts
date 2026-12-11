@@ -93,7 +93,23 @@ const STORE_NAME: Record<string, string> = { shopee: "Shopee", mercadolivre: "Me
 const until = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }) : null);
 
 /** Texto do post de cupons de uma loja (null = nada bom para postar) */
-export function couponsPost(store: string, rows: Row[], pageLink?: string | null): string | null {
+/** Produto aprovado com cupom aplicável na página (link de afiliado: dá comissão) */
+export type CouponProduct = { title: string; price: number; coupon_price: number | null; coupon_text: string; link: string };
+
+/** Link curto do post da oferta (/r/...) */
+export const postLink = (text: string | null) => text?.match(/https?:\/\/\S+\/r\/\S+/)?.[0] ?? null;
+
+function productLines(list: CouponProduct[]): string[] {
+  if (!list.length) return [];
+  return ["🛍️ *Produtos com cupom aplicável* (link direto, o cupom aparece na página):", "",
+    ...list.flatMap((p) => [
+      `🔸 ${p.title.slice(0, 70)}`,
+      p.coupon_price ? `De ${brl(p.price)} por *${brl(p.coupon_price)}* com o cupom` : p.coupon_text.replace(/^🎟️\s*/, ""),
+      `👉 ${p.link}`, ""]),
+  ];
+}
+
+export function couponsPost(store: string, rows: Row[], pageLink?: string | null, products: CouponProduct[] = []): string | null {
   if (store === "shopee") {
     const list = rows.filter((r) => r.link).slice(0, 4);
     if (!list.length) return null;
@@ -106,7 +122,8 @@ export function couponsPost(store: string, rows: Row[], pageLink?: string | null
   }
   if (store === "mercadolivre") {
     const list = [...rows].sort((a, b) => couponValue(b) - couponValue(a)).filter((r) => couponValue(r) > 0).slice(0, 5);
-    if (!list.length) return null;
+    if (!list.length && !products.length) return null;
+    if (!list.length) return ["💛 *Cupons do Mercado Livre de hoje*", "", ...productLines(products), "_Cupom tem limite de uso: pode esgotar rápido._"].join("\n").trim();
     const line = (r: Row) => {
       const scope = (r.title || "").replace(/^.*?OFF\s*(em\s+)?/i, "").trim();
       const rules = [r.min_value ? `acima de ${brl(r.min_value)}` : "sem compra mínima", r.max_discount && /%/.test(r.discount || "") ? `limite ${brl(r.max_discount)}` : null].filter(Boolean).join(" · ");
@@ -117,6 +134,7 @@ export function couponsPost(store: string, rows: Row[], pageLink?: string | null
       ...list.map(line), "",
       "É só ativar: entre na página, toque em *Aplicar* no cupom e o desconto entra sozinho no carrinho 👇",
       `👉 ${pageLink || "https://www.mercadolivre.com.br/cupons"}`, "",
+      ...productLines(products),
       "_Cupom tem limite de uso: pode esgotar rápido._",
     ].join("\n").trim();
   }
@@ -154,6 +172,19 @@ export async function themeImage(store: string): Promise<string | null> {
 }
 
 /** Todo dia, no horário escolhido: monta os posts de cupons (Shopee → ML → Amazon, 15 min entre eles) */
+/** Até 3 produtos do ML com cupom na página, aprovados nas últimas 24 h (maior economia primeiro) */
+export async function couponProducts(now = new Date(), max = 3): Promise<CouponProduct[]> {
+  const { data } = await db.from("offers").select("price, coupon_price, coupon_text, post_text, status, products(title)")
+    .not("coupon_text", "is", null).in("status", ["queued", "sent"]).gte("created_at", new Date(now.getTime() - 864e5).toISOString()).limit(50);
+  type O = { price: number; coupon_price: number | null; coupon_text: string; post_text: string | null; products: { title: string } | null };
+  const seen = new Set<string>();
+  return ((data || []) as unknown as O[])
+    .map((o) => ({ title: o.products?.title ?? "", price: Number(o.price), coupon_price: o.coupon_price == null ? null : Number(o.coupon_price), coupon_text: o.coupon_text, link: postLink(o.post_text) ?? "" }))
+    .filter((p) => p.link && p.title && !seen.has(p.title) && seen.add(p.title))
+    .sort((a, b) => (b.coupon_price ? b.price - b.coupon_price : 0) - (a.coupon_price ? a.price - a.coupon_price : 0))
+    .slice(0, max);
+}
+
 export async function dailyCouponPosts(now = new Date(), force = false) {
   const { data: st } = await db.from("settings").select("coupons_auto, coupons_approve, coupons_hour, coupons_last, ml_coupons_link").eq("id", 1).single();
   const today = spDay(now);
@@ -168,9 +199,10 @@ export async function dailyCouponPosts(now = new Date(), force = false) {
 
   const { data } = await db.from("coupons").select("*").eq("status", "valid").or(`valid_until.is.null,valid_until.gt.${now.toISOString()}`);
   const rows = (data || []) as Row[];
+  const products = await couponProducts(now);
   let n = 0;
   for (const store of ["shopee", "mercadolivre", "amazon"]) {
-    const body = couponsPost(store, rows.filter((r) => r.store === store), st?.ml_coupons_link);
+    const body = couponsPost(store, rows.filter((r) => r.store === store), st?.ml_coupons_link, store === "mercadolivre" ? products : []);
     if (!body) continue;
     await db.from("campaigns").insert({
       title: `Cupons ${STORE_NAME[store]} ${today.slice(8, 10)}/${today.slice(5, 7)}`, body, kind: "cupom",
