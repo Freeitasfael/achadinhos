@@ -13,7 +13,8 @@ import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
 import { linkForGroup } from "../lib/track";
 import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
 import { resolveGeo } from "../lib/geo";
-import { refreshWeights, weightFn } from "../lib/perf";
+import { refreshWeights } from "../lib/perf";
+import { pruneOldQueue, rankedQueue } from "../lib/ranking";
 import { dedupeQueue } from "../lib/dedupe-queue";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
@@ -74,10 +75,14 @@ async function dispatch() {
     if (hhmm < q.active_from.slice(0, 5) || hhmm > q.active_to.slice(0, 5)) continue;
     // fila sem grupo ativo não consome oferta (senão marcaria como enviada sem enviar)
     if (!q.queue_groups?.some((qg: { groups?: { active?: boolean } }) => qg.groups?.active)) continue;
-    // mistura: entre os primeiros da fila, pega o que for diferente dos últimos posts (outra categoria, outro tipo)
-    const { data: head } = await db.from("queue_items").select("*, offers(*, products(*))")
-      .eq("queue_id", q.id).order("created_at").limit(MIX_WINDOW);
-    if (!head?.length) continue;
+    // os melhores pela nota de "quanto rende" (comissão, cliques, desconto, novidade); a mistura escolhe entre eles
+    // um que seja diferente dos últimos posts (outra categoria, outro tipo)
+    const ranked = (await rankedQueue(q.id)).slice(0, MIX_WINDOW);
+    if (!ranked.length) continue;
+    const score = new Map(ranked.map((r) => [r.id, r.score]));
+    const { data: rows } = await db.from("queue_items").select("*, offers(*, products(*))").in("id", ranked.map((r) => r.id));
+    const head = ranked.map((r) => rows?.find((x) => x.id === r.id)).filter((x): x is NonNullable<typeof x> => !!x?.offers);
+    if (!head.length) continue;
     const { data: last } = await db.from("sends").select("offers(products(title,category,marketplace))")
       .eq("status", "ok").order("sent_at", { ascending: false }).limit(SIMILAR_GAP);
     type P = { title: string; category: string | null; marketplace: string };
@@ -85,10 +90,9 @@ async function dispatch() {
       const p = (r as unknown as { offers: { products: P } | null }).offers?.products;
       return { id: String(i), title: p?.title ?? "", category: p?.category, marketplace: p?.marketplace };
     });
-    // pesos da rotina de desempenho: o que o grupo mais clica ganha a vez mais vezes (mesmo ritmo de envio)
-    const weight = await weightFn();
+    // sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
     const choice = pickNext(head.map((h) => ({ id: h.id, title: h.offers?.products?.title ?? "", category: h.offers?.products?.category,
-      marketplace: h.offers?.products?.marketplace, price: h.offers?.price })), recent, weight);
+      marketplace: h.offers?.products?.marketplace, price: h.offers?.price })), recent, (h) => score.get(h.id) ?? 1);
     const item = head.find((h) => h.id === choice?.id) ?? head[0];
 
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
@@ -161,11 +165,20 @@ async function sendCampaigns() {
  * Fotos com IA: prepara antes da hora de enviar, para o envio não esperar.
  * Pega os primeiros da fila (a janela onde o envio escolhe) que ainda não têm foto; até 3 por rodada.
  */
+/** Os produtos de onde o envio vai escolher (para a IA preparar foto e texto só deles) */
+let topCache: { at: number; ids: string[] } | null = null;
+async function topQueueIds(): Promise<string[]> {
+  if (!topCache || Date.now() - topCache.at > 2 * 60_000) {
+    topCache = { at: Date.now(), ids: (await rankedQueue()).slice(0, MIX_WINDOW).map((r) => r.id) };
+  }
+  return topCache.ids;
+}
+
 async function prepImages() {
   if (!aiImagesEnabled() || (await getSettings()).paused) return;
   // só a janela de onde o envio escolhe: não gasta com produto que ainda vai demorar (ou nunca sair)
   const { data } = await db.from("queue_items").select("offers(id, ai_image_status, products(title, image_url, category))")
-    .order("created_at").limit(MIX_WINDOW);
+    .in("id", await topQueueIds());
   type O = { id: string; ai_image_status: string | null; products: { title: string; image_url: string | null; category: string | null } | null };
   const todo = ((data || []) as unknown as { offers: O | null }[]).filter((r) => r.offers && !r.offers.ai_image_status).slice(0, 3);
   for (const row of todo as { offers: O }[]) {
@@ -185,7 +198,7 @@ async function prepImages() {
 async function prepTexts() {
   if (!copyAiEnabled() || (await getSettings()).paused) return;
   const { data } = await db.from("queue_items").select("offers(id, post_text, ai_text_status, products(title))")
-    .order("created_at").limit(MIX_WINDOW);
+    .in("id", await topQueueIds());
   type O = { id: string; post_text: string | null; ai_text_status: string | null; products: { title: string } | null };
   const todo = ((data || []) as unknown as { offers: O | null }[]).map((r) => r.offers)
     .filter((o): o is O => !!o && !o.ai_text_status).slice(0, 5);
@@ -221,6 +234,7 @@ every("*/2 * * * *", "textos", prepTexts);
 every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
 every("5,35 * * * *", "parecidos", dedupe); // logo depois de cada coleta
+every("50 * * * *", "fila velha", async () => { const n = await pruneOldQueue(); if (n) log(`fila: ${n} produtos velhos saíram`); });
 every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
 refreshWeights().catch((e) => log("desempenho", e));
 // buscas da tela /busca: Shopee aqui (API); Mercado Livre no PC (npm run ml:buscas)
