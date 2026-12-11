@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { db } from "../lib/db";
 import { enqueue, ingest } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
-import { sendTelegram, sendWhatsApp } from "../lib/senders";
+import { sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
 import { shopeeEnabled } from "./collectors/shopee";
 import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
@@ -15,6 +15,7 @@ import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
 import { resolveGeo } from "../lib/geo";
 import { refreshWeights } from "../lib/perf";
 import { pruneOldQueue, rankedQueue } from "../lib/ranking";
+import { sendPollResults, sendWeeklyPoll } from "../lib/poll";
 import { achadoDue, achadoHeader, claimAchado, discountOf, lowestSeen, MIN_DISCOUNT } from "../lib/achado";
 import { dedupeQueue } from "../lib/dedupe-queue";
 
@@ -224,6 +225,21 @@ async function dedupe() {
   if (n) log(`fila: ${n} produtos parecidos saíram (ficou o de mais comissão)`);
 }
 
+/** Enquete da semana: segunda manda, terça conta o resultado (só grupos de WhatsApp que recebem ofertas) */
+async function weeklyPoll() {
+  if ((await getSettings()).paused) return;
+  const { data: qs } = await db.from("queues").select("queue_groups(groups(id, external_id, name, channel, active))").eq("active", true);
+  type G = { id: string; external_id: string; name: string; channel: string; active: boolean };
+  const groups = new Map<string, G>();
+  for (const q of qs || []) for (const qg of (q.queue_groups || []) as unknown as { groups: G | null }[])
+    if (qg.groups?.active && qg.groups.channel === "whatsapp") groups.set(qg.groups.id, qg.groups);
+  const send = { poll: sendWhatsAppPoll, text: (jid: string, t: string) => sendWhatsApp(jid, t) };
+  const polls = await sendWeeklyPoll([...groups.values()], send);
+  if (polls) log(`enquete da semana enviada para ${polls} grupo(s)`);
+  const results = await sendPollResults([...groups.values()], send);
+  if (results) log(`resultado da enquete enviado para ${results} grupo(s)`);
+}
+
 /** Roda uma tarefa sem sobrepor a execução anterior */
 function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
@@ -243,6 +259,7 @@ every("*/2 * * * *", "textos", prepTexts);
 every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
 every("5,35 * * * *", "parecidos", dedupe); // logo depois de cada coleta
+every("*/5 * * * *", "enquete", weeklyPoll);
 every("50 * * * *", "fila velha", async () => { const n = await pruneOldQueue(); if (n) log(`fila: ${n} produtos velhos saíram`); });
 every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
 refreshWeights().catch((e) => log("desempenho", e));

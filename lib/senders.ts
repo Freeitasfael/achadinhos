@@ -16,6 +16,12 @@ export function evolutionBase(raw = process.env.EVOLUTION_URL || ""): string {
   return /^https?:\/\//.test(u) ? u : `http://${u}`;
 }
 
+/** Enquete (só no WhatsApp interno: a Evolution não entrega os votos para o robô) */
+export async function sendWhatsAppPoll(groupJid: string, name: string, values: string[], secret: Uint8Array): Promise<string | undefined> {
+  if (useEvolution()) throw new Error("enquete só funciona com o WhatsApp interno");
+  return bridge().poll(groupJid, name, values, secret);
+}
+
 /** Devolve o id da mensagem no WhatsApp, quando disponível */
 export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?: string): Promise<string | undefined> {
   if (!useEvolution()) return bridge().send(groupJid, caption, imageUrl);

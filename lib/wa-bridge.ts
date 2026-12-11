@@ -12,6 +12,7 @@ export type WaStatus =
 export interface WaBridge {
   status(): WaStatus;
   send(jid: string, caption: string, imageUrl?: string): Promise<string | undefined>; // id da mensagem
+  poll(jid: string, name: string, values: string[], secret: Uint8Array): Promise<string | undefined>; // enquete
   groups(): Promise<{ id: string; subject: string; size?: number }[]>;
   logout(): Promise<void>;
 }

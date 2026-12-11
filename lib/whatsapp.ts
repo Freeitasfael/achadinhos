@@ -13,6 +13,7 @@ import pino from "pino";
 import { db } from "./db";
 import { setBridge, type WaStatus } from "./wa-bridge";
 import { attachEngagement, saveMembers } from "./engagement";
+import { choicesFromHashes, pollByMsgId, saveVote } from "./poll";
 
 const logger = pino({ level: process.env.WA_LOG_LEVEL || "warn" });
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[whatsapp]", ...a);
@@ -97,10 +98,32 @@ export async function startWhatsApp(): Promise<void> {
       syncFullHistory: false, // só a sincronização mínima padrão (desligar tudo quebra o mapeamento de LIDs)
       generateHighQualityLinkPreview: false,
       cachedGroupMetadata: async (jid) => groupCache.get(jid)?.meta,
+      // a enquete da semana: o WhatsApp pede a mensagem original (com a chave) para abrir cada voto
+      getMessage: async (key) => {
+        const poll = key.id ? await pollByMsgId(key.id).catch(() => null) : null;
+        if (!poll) return undefined;
+        return proto.Message.fromObject({
+          messageContextInfo: { messageSecret: Buffer.from(poll.secret, "base64") },
+          pollCreationMessageV3: { name: poll.question, options: poll.options.map((o) => ({ optionName: o.label })), selectableOptionsCount: 1 },
+        });
+      },
     });
     sock.ev.on("creds.update", saveCreds);
     attachEngagement(sock); // só lê reações, respostas, entradas e saídas (não envia nada)
     sock.ev.on("groups.update", (ups) => ups.forEach((u) => u.id && groupCache.delete(u.id)));
+    sock.ev.on("messages.update", async (ups) => {
+      for (const { key, update } of ups) {
+        if (!update.pollUpdates?.length || !key.id) continue;
+        const poll = await pollByMsgId(key.id).catch(() => null);
+        if (!poll) continue;
+        for (const pu of update.pollUpdates) {
+          const voter = pu.pollUpdateMessageKey?.participant || pu.pollUpdateMessageKey?.remoteJid;
+          if (!voter) continue;
+          const choices = choicesFromHashes((pu.vote?.selectedOptions || []) as Uint8Array[], poll.options);
+          await saveVote(poll.id, voter, choices).catch((e) => log("voto da enquete:", (e as Error).message));
+        }
+      }
+    });
 
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) { status = { state: "qr", qr }; log("aguardando leitura do QR no painel (/whatsapp)"); }
@@ -150,6 +173,12 @@ export async function waSend(jid: string, caption: string, imageUrl?: string): P
   return (await s.sendMessage(jid, { text: caption }))?.key.id ?? undefined;
 }
 
+/** Enquete com 1 escolha; devolve o id da mensagem (os votos chegam ligados a ele) */
+export async function waPoll(jid: string, name: string, values: string[], secret: Uint8Array): Promise<string | undefined> {
+  const m = await requireOpen().sendMessage(jid, { poll: { name, values, selectableCount: 1, messageSecret: secret } });
+  return m?.key.id ?? undefined;
+}
+
 export async function waGroups(): Promise<{ id: string; subject: string; size?: number }[]> {
   const all = await requireOpen().groupFetchAllParticipating();
   const now = Date.now();
@@ -172,6 +201,7 @@ export async function waLogout() {
 setBridge({
   status: () => status,
   send: waSend,
+  poll: waPoll,
   groups: waGroups,
   logout: waLogout,
 });

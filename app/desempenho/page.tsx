@@ -2,6 +2,7 @@ import { db, fetchAll } from "@/lib/db";
 import { Icon } from "@/lib/icons";
 import { groupBy, offerGroups, offerStats } from "@/lib/perf";
 import { formatPhone } from "@/lib/track";
+import { BOOST, currentPoll } from "@/lib/poll";
 import { Bars, brDate, Head, Kpi, STORE, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
@@ -21,13 +22,14 @@ export default async function Desempenho() {
   const since = new Date(Date.now() - DAYS * 86400_000).toISOString();
   type C = { clicked_at: string; group_id: string | null; visitor: string | null; device: string | null; city: string | null; region: string | null };
   type I = { group_id: string; jid: string; phone: string | null; kind: string; at: string };
-  const [clicks, inter, offers, weights, groups, members] = await Promise.all([
+  const [clicks, inter, offers, weights, groups, members, poll] = await Promise.all([
     fetchAll<C>(() => db.from("clicks").select("clicked_at, group_id, visitor, device, city, region").eq("bot", false).gte("clicked_at", since).order("id")),
     fetchAll<I>(() => db.from("interactions").select("group_id, jid, phone, kind, at").gte("at", since).order("id")),
     offerStats(DAYS),
     db.from("perf_weights").select("*"),
     offerGroups(),
     db.from("members").select("group_id, jid, phone, name"),
+    currentPoll().catch(() => null),
   ]);
   const gName = new Map(groups.map((g) => [g.id, g.name || "grupo"]));
   const w = new Map((weights.data || []).map((r) => [`${r.dim}|${r.key}`, Number(r.weight)]));
@@ -95,6 +97,16 @@ export default async function Desempenho() {
           <Bars unit="cliques" per="hora" data={perHour.map((n, h) => ({ label: h % 3 ? "" : String(h), tip: `${h}h`, value: n }))} />
           <p className="mut" style={{ marginTop: 12 }}>{bestHours.length ? <>Horários que mais clicam: <b>{bestHours.join(", ")}</b>. Mudar o horário de envio fica com você (Grupos e filas).</> : "Ainda sem cliques suficientes."}</p>
         </div>
+      </div>
+
+      <h2>Enquete da semana</h2>
+      <div className="card">
+        {!poll ? <p className="mut" style={{ margin: 0 }}>Sai toda segunda às 10h no grupo. Na terça às 10h o robô conta o resultado.
+          O 1º lugar sobe ×{String(BOOST[0]).replace(".", ",")} na fila e o 2º ×{String(BOOST[1]).replace(".", ",")} até a próxima enquete.</p> : <>
+          <p className="mut" style={{ marginTop: 0 }}>Enquete de {brDate(poll.poll.created_at)} · {poll.voters} {poll.voters === 1 ? "pessoa votou" : "pessoas votaram"}.
+            O 1º lugar sobe ×{String(BOOST[0]).replace(".", ",")} na fila e o 2º ×{String(BOOST[1]).replace(".", ",")} até a próxima.</p>
+          <Bars unit="votos" per="opção" data={poll.tally.map((t) => ({ label: t.label.split(" ")[0], tip: t.label, value: t.votes }))} />
+        </>}
       </div>
 
       <h2>O que o grupo mais clica</h2>

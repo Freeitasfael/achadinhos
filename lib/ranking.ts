@@ -6,6 +6,7 @@ import { db, fetchAll } from "./db";
 import { weightFn } from "./perf";
 import { getSettings } from "./settings";
 import { earnScore, MAX_QUEUE_DAYS } from "./score";
+import { pollBoost } from "./poll";
 
 type Row = {
   id: string; offer_id: string; queue_id: string; created_at: string;
@@ -23,13 +24,14 @@ export async function rankedQueue(queueId?: string): Promise<{ id: string; offer
     }),
     weightFn(), getSettings(),
   ]);
+  const boost = await pollBoost(); // o que o grupo pediu na enquete da semana sobe na fila
   const rate = cfg.defaultCommissionPct / 100;
   return rows.filter((r) => r.offers).map((r) => {
     const o = r.offers!, p = o.products;
     const score = earnScore({
       price: Number(o.price), listPrice: o.list_price, commissionRate: o.commission_rate, createdAt: o.created_at ?? r.created_at,
       clickWeight: weight({ category: p?.category, marketplace: p?.marketplace, price: Number(o.price) }),
-    }, rate);
+    }, rate) * (boost.get(p?.category ?? "") ?? 1);
     return { id: r.id, offerId: r.offer_id, score };
   }).sort((a, b) => b.score - a.score);
 }
