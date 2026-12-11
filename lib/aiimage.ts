@@ -1,3 +1,4 @@
+import { aiImage, imageReady } from "./ai";
 import { db } from "./db";
 
 /**
@@ -5,7 +6,8 @@ import { db } from "./db";
  * Mantém o produto igual à foto da loja e troca só o fundo/cenário por categoria.
  * Liga com AI_IMAGES=on + OPENAI_API_KEY. Qualquer falha → o envio usa a foto original.
  */
-export const aiImagesEnabled = () => process.env.AI_IMAGES === "on" && !!process.env.OPENAI_API_KEY;
+/** Foto com IA ligada: AI_IMAGES=on e a chave do provedor de imagem escolhido (OpenAI ou Gemini) */
+export const aiImagesEnabled = () => process.env.AI_IMAGES === "on" && imageReady();
 
 const SCENES: Record<string, string> = {
   cozinha: "on a clean, bright modern kitchen countertop with soft daylight",
@@ -46,20 +48,9 @@ Product: ${title}`;
 export async function makePostImage(offerId: string, imageUrl: string, title: string, category?: string | null): Promise<string | null> {
   const src = await fetch(imageUrl, { signal: AbortSignal.timeout(20_000) });
   if (!src.ok) throw new Error(`foto da loja: HTTP ${src.status}`);
-  const form = new FormData();
-  form.append("model", process.env.AI_IMAGE_MODEL || "gpt-image-2");
-  form.append("image[]", new Blob([await src.arrayBuffer()], { type: src.headers.get("content-type") || "image/jpeg" }), "produto.jpg");
-  form.append("size", "1024x1024");
-  form.append("quality", "low");
-  form.append("output_format", "jpeg");
-  form.append("prompt", prompt(title, category));
-  const res = await fetch("https://api.openai.com/v1/images/edits", {
-    method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form, signal: AbortSignal.timeout(120_000),
-  });
-  const j = await res.json() as { data?: { b64_json: string }[]; error?: { message: string } };
-  if (j.error || !j.data?.[0]?.b64_json) throw new Error(j.error?.message || "sem imagem na resposta");
+  const img = await aiImage(prompt(title, category), { bytes: await src.arrayBuffer(), type: src.headers.get("content-type") || "image/jpeg" });
   const path = `${offerId}.jpg`;
-  const up = await db.storage.from("posts").upload(path, Buffer.from(j.data[0].b64_json, "base64"), { contentType: "image/jpeg", upsert: true });
+  const up = await db.storage.from("posts").upload(path, img.bytes, { contentType: img.type, upsert: true });
   if (up.error) throw new Error(`upload: ${up.error.message}`);
   return db.storage.from("posts").getPublicUrl(path).data.publicUrl;
 }

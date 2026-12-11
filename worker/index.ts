@@ -5,6 +5,7 @@ import { getSettings, nicheFor } from "../lib/settings";
 import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
 import { answerRequests } from "../lib/requests";
 import { radarCopyRender } from "./radar";
+import { applyKeysToEnv } from "../lib/keys";
 import { dailyCouponPosts, saveAutoCoupons } from "../lib/coupons-auto";
 import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/campaign-plan";
 import { shopeeCampaigns, shopeeEnabled } from "./collectors/shopee";
@@ -271,7 +272,7 @@ every("*/5 * * * *", "enquete", weeklyPoll);
 every("* * * * *", "campanhas IA", runPendingPlans);
 every("*/2 * * * *", "imagens das campanhas", makeCampaignImages);
 // cupons: campanhas oficiais da Shopee a cada 6 h; posts de cupons 1 vez por dia (Shopee → ML → Amazon)
-every("20 */6 * * *", "cupons Shopee", async () => {
+async function shopeeCoupons() {
   if (!shopeeEnabled()) return;
   const list = await shopeeCampaigns();
   const n = await saveAutoCoupons("shopee", list.map((c) => ({
@@ -279,7 +280,12 @@ every("20 */6 * * *", "cupons Shopee", async () => {
     valid_until: c.periodEndTime ? new Date(c.periodEndTime * 1000).toISOString() : null,
   })));
   log(`cupons Shopee: ${n} campanhas`);
-});
+}
+every("20 */6 * * *", "cupons Shopee", shopeeCoupons);
+setTimeout(() => shopeeCoupons().catch((e) => log("cupons Shopee", e)), 60_000); // 1ª leitura logo depois de ligar
+// chaves salvas no painel (Configurações → Integrações) valem para o robô todo
+applyKeysToEnv().catch((e) => log("chaves do painel", e));
+every("* * * * *", "chaves do painel", applyKeysToEnv);
 // radar de concorrentes: posts marcados para copiar (Shopee e Amazon aqui; ML no PC)
 every("*/2 * * * *", "radar", async () => { const n = await radarCopyRender(); if (n) log(`radar: ${n} post(s) copiado(s) para a fila`); });
 every("*/10 * * * *", "posts de cupons", async () => { const n = await dailyCouponPosts(); if (n) log(`cupons: ${n} post(s) montado(s)`); });

@@ -1,11 +1,9 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { aiText, textReady } from "./ai";
 import type { RawOffer } from "./db";
 import { brl } from "./text";
 
 const STORE = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" } as const;
 
-/** Modelo da chamada com IA (pode trocar por COPY_MODEL no .env / Render) */
-const COPY_MODEL = process.env.COPY_MODEL || "claude-haiku-5-5"; // o mais barato (escolha do dono)
 
 /**
  * Texto do post. Preço, loja, frete e link são SEMPRE do template (a IA não mexe neles).
@@ -36,7 +34,8 @@ export function validHeadline(t: string): boolean {
   return true;
 }
 
-export const copyAiEnabled = () => process.env.COPY_AI === "on" && !!process.env.ANTHROPIC_API_KEY;
+/** IA de texto ligada: COPY_AI=on e a chave do provedor escolhido (Claude, ChatGPT ou Gemini — Configurações → Integrações) */
+export const copyAiEnabled = () => process.env.COPY_AI === "on" && textReady();
 
 /** Post no formato antigo: 1ª linha "🔥 título" seguida de linha em branco */
 export function isOldHeadline(text: string): boolean {
@@ -57,24 +56,15 @@ export async function refreshHeadline(text: string, title: string): Promise<stri
   return h ? replaceHeadline(text, h) : null;
 }
 
-let client: Anthropic | null = null;
-
 /** Até 2 tentativas: se a 1ª sair fora das regras, pede de novo */
 async function aiHeadline(o: RawOffer): Promise<string | null> {
   return (await aiHeadlineOnce(o)) ?? (await aiHeadlineOnce(o));
 }
 
 async function aiHeadlineOnce(o: RawOffer): Promise<string | null> {
-  if (process.env.COPY_AI !== "on" || !process.env.ANTHROPIC_API_KEY) return null;
-  client ??= new Anthropic();
+  if (!copyAiEnabled()) return null;
   try {
-    const res = await client.messages.create({
-      model: COPY_MODEL,
-      max_tokens: 2000,
-      output_config: { effort: "low" },
-      messages: [{
-        role: "user",
-        content: `Você escreve posts de um grupo de ofertas no WhatsApp (Brasil). Escreva SÓ a chamada do post, em português do Brasil:
+    const text = await aiText(`Você escreve posts de um grupo de ofertas no WhatsApp (Brasil). Escreva SÓ a chamada do post, em português do Brasil:
 - exatamente 2 linhas curtas, tom leve, animado e direto, frase natural do jeito que uma pessoa falaria (tem que fazer sentido);
 - linha 1: 1 emoji + o benefício ou a dor que o produto resolve (até 10 palavras);
 - linha 2: o nome limpo do produto, com marca e modelo se tiver (até 8 palavras, sem o título gigante da loja);
@@ -85,11 +75,7 @@ Ventilador de Coluna WAP Flow Turbo 50 cm
 
 Responda só com as 2 linhas.
 
-Produto: ${o.title}`,
-      }],
-    });
-    if (res.stop_reason === "refusal") return null;
-    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+Produto: ${o.title}`, 2000);
     return validHeadline(text) ? text : null;
   } catch {
     return null;

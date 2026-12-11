@@ -3,6 +3,7 @@
  * O Agendador de Tarefas do Windows chama a cada 30 min (scripts/agendar-ml.ps1).
  * Só coleta e põe na fila; quem envia é o Render (não liga WhatsApp aqui, para não derrubar a sessão de lá).
  */
+import { applyKeysToEnv } from "../lib/keys";
 import fs from "node:fs";
 import { enqueue } from "../lib/pipeline";
 import { getSettings } from "../lib/settings";
@@ -15,6 +16,7 @@ const PAUSE_FILE = "./ml-pausa.txt"; // captcha/login: guarda até quando ficar 
 const PAUSE_MS = 6 * 60 * 60 * 1000;
 
 async function main() {
+  await applyKeysToEnv().catch(() => {}); // etiqueta do ML salva no painel
   if (!mlEnabled()) { log("sem sessão do ML (rode npm run ml:login)"); return; }
   const until = fs.existsSync(PAUSE_FILE) ? Number(fs.readFileSync(PAUSE_FILE, "utf8")) : 0;
   if (Date.now() < until) { log(`ML em pausa até ${new Date(until).toLocaleString("pt-BR")} (pediu captcha/login)`); return; }

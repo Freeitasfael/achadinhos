@@ -23,6 +23,16 @@ const KEY_OF: Record<TextProvider, "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GEM
   anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY",
 };
 
+/** Sem ir ao banco (process.env já recebe as chaves do painel): a IA de texto/imagem está pronta? */
+export function textReady() {
+  const p = (process.env.TEXT_PROVIDER || "anthropic") as TextProvider;
+  return !!process.env[KEY_OF[p] ?? "ANTHROPIC_API_KEY"];
+}
+export function imageReady() {
+  const p = (process.env.IMAGE_PROVIDER || "openai") as ImageProvider;
+  return !!process.env[KEY_OF[p] ?? "OPENAI_API_KEY"];
+}
+
 export async function textConfig() {
   const provider = ((await getKey("TEXT_PROVIDER")) || "anthropic") as TextProvider;
   const model = (await getKey("TEXT_MODEL")) || process.env.COPY_MODEL || TEXT_MODELS[provider][0];

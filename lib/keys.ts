@@ -9,11 +9,10 @@ import crypto from "node:crypto";
 import { db } from "./db";
 
 /** Tudo o que pode ser configurado no painel (nome = mesmo nome da variável do .env) */
-export const SECRET_NAMES = [
-  "SHOPEE_APP_ID", "SHOPEE_SECRET", "ML_TAG", "AMAZON_TAG",
-  "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
-] as const;
-export const SETTING_NAMES = ["TEXT_PROVIDER", "TEXT_MODEL", "IMAGE_PROVIDER", "IMAGE_MODEL", "COPY_AI", "AI_IMAGES"] as const;
+/** segredos: guardados criptografados e nunca mostrados de volta */
+export const SECRET_NAMES = ["SHOPEE_SECRET", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"] as const;
+/** não são segredo (etiqueta aparece em todo link): ficam visíveis no painel */
+export const SETTING_NAMES = ["ML_TAG", "SHOPEE_APP_ID", "AMAZON_TAG", "TEXT_PROVIDER", "TEXT_MODEL", "IMAGE_PROVIDER", "IMAGE_MODEL", "COPY_AI", "AI_IMAGES"] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 export type SettingName = (typeof SETTING_NAMES)[number];
 type Name = SecretName | SettingName;
@@ -62,6 +61,7 @@ export async function setKey(name: Name, value: string) {
   if (!v) await db.from("integration_keys").delete().eq("name", name);
   else await db.from("integration_keys").upsert({ name, value: isSecret(name) ? encrypt(v) : v, updated_at: new Date().toISOString() });
   cache = null;
+  await applyKeysToEnv().catch(() => {});
 }
 
 /** Para o painel: de onde vem cada chave e o final dela (nunca a chave inteira) */
@@ -78,3 +78,19 @@ export async function keyStatus(): Promise<Record<string, { source: "painel" | "
 
 /** Limpa o cache (depois de salvar no painel, o robô usa em até 1 min) */
 export function clearKeyCache() { cache = null; }
+
+/**
+ * Copia as chaves do painel para a memória do robô (process.env), para todo o sistema usar sem mudar cada parte.
+ * Apagou no painel → volta o valor original do .env. Roda ao ligar e a cada minuto (e logo depois de salvar).
+ */
+const ORIGINAL_KEY = "__achadinhosEnvOriginal";
+export async function applyKeysToEnv() {
+  const g = globalThis as typeof globalThis & { [ORIGINAL_KEY]?: Record<string, string | undefined> };
+  const original = (g[ORIGINAL_KEY] ??= Object.fromEntries([...SECRET_NAMES, ...SETTING_NAMES].map((n) => [n, process.env[n]])));
+  cache = null;
+  const map = await load();
+  for (const n of [...SECRET_NAMES, ...SETTING_NAMES]) {
+    const v = map.get(n) || original[n];
+    if (v) process.env[n] = v; else delete process.env[n];
+  }
+}
