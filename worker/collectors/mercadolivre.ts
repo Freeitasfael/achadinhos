@@ -138,10 +138,11 @@ async function readCards(page: import("playwright").Page): Promise<Card[]> {
         a11y: [...card.querySelectorAll(".andes-visually-hidden, .poly-component__review-compacted")]
           .map((e) => e.textContent || "").join(" "),
         // frete: texto do bloco de envio + rótulos (o selo FULL é um ícone com aria-label)
-        ship: [card.querySelector(".poly-component__shipping")?.textContent || "",
+        // o ML trocou o nome do bloco ("poly-component__shipping-v2" em 12/2026): pega qualquer versão
+        ship: [[...card.querySelectorAll("[class*='poly-component__shipping'], [class*='poly-shipping']")].map((e) => e.textContent || "").join(" "),
           // "Frete grátis" / "Chegará grátis amanhã" aparecem em linhas soltas do card, conforme o layout
           ...(card.textContent?.match(/(frete|chegar[áa]|envio|entrega)[^.]{0,30}gr[áa]tis|gr[áa]tis[^.]{0,20}(frete|envio)/gi) || []),
-          ...[...card.querySelectorAll(".poly-component__shipping [aria-label], .poly-component__shipped-from [aria-label], [aria-label*='full' i]")]
+          ...[...card.querySelectorAll("[class*='poly-component__shipping'] [aria-label], [class*='poly-component__shipped-from'] [aria-label], [aria-label*='full' i]")]
             .map((e) => e.getAttribute("aria-label") || "")].join(" "),
       };
     })

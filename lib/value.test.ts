@@ -45,3 +45,17 @@ describe("busca: filtros e custo-benefício", () => {
     expect(parseRating("Frete grátis")).toBeUndefined();
   });
 });
+
+import { filtersText } from "./value";
+describe("busca com o filtro das Avaliadas", () => {
+  it("lê nota, desconto e frete do formulário", () => {
+    const m: Record<string, string> = { ms: "60", md: "30", fs: "on", seller: "todos", sort: "custo" };
+    const f = filtersFromForm((k) => m[k] ?? null);
+    expect(f).toMatchObject({ minScore: 60, minDiscount: 30, freeShipping: true });
+    expect(filtersText(f, (n) => `R$ ${n}`)).toContain("nota 60+ · 30%+ de desconto · frete grátis");
+  });
+  it("nota 0 = passa tudo (menos golpe); nota 70 não aparece (é o padrão)", () => {
+    expect(filtersFromForm((k) => (k === "ms" ? "0" : null)).minScore).toBe(0);
+    expect(filtersText({ minScore: 70 }, String)).not.toContain("nota");
+  });
+});

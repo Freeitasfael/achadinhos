@@ -8,6 +8,7 @@ import { db, type RawOffer, type SellerLevel } from "../lib/db";
 import { applyFilters, median, valueScore, type SearchFilters } from "../lib/value";
 import { getSettings } from "../lib/settings";
 import { scoreOffer } from "../lib/trust";
+import { filterReason } from "../lib/offer-filter";
 import { CaptchaError, isAccessoryFor, mlAffiliateLinks, searchMercadoLivre, titleMatches } from "./collectors/mercadolivre";
 import { collectShopee } from "./collectors/shopee";
 
@@ -23,7 +24,8 @@ export interface SearchResult {
 
 const RESULTS = 12;
 
-async function scoreAll(offers: RawOffer[], minScore: number): Promise<SearchResult[]> {
+async function scoreAll(offers: RawOffer[], minScore: number, f: SearchFilters = {}): Promise<SearchResult[]> {
+  const extra = { minScore, minDiscount: f.minDiscount ?? 0, minPrice: null, maxPrice: null, freeShippingOnly: !!f.freeShipping };
   const { data: terms } = await db.from("blocked_terms").select("term");
   const blockedTerms = (terms || []).map((t) => t.term as string);
   const out: SearchResult[] = [];
@@ -47,6 +49,9 @@ async function scoreAll(offers: RawOffer[], minScore: number): Promise<SearchRes
       approved: !t.blocked && t.score >= minScore,
       reasons: !t.blocked && t.score < minScore ? [`score ${t.score} abaixo do mínimo ${minScore}`, ...t.reasons] : t.reasons,
     });
+    // mesmo filtro das Avaliadas: desconto mínimo e frete grátis (fica na lista, com o motivo, mas não aprovado)
+    const why = filterReason({ price: o.price, listPrice: o.listPrice, marketplace: o.marketplace, freeShipping: o.freeShipping }, extra);
+    if (why && !t.blocked) { const r = out[out.length - 1]; r.approved = false; r.reasons.unshift(why); }
   }
   // custo-benefício: compara o preço com o dos outros aprovados da mesma busca
   const mid = median(out.filter((r) => r.approved).map((r) => r.price)) || median(out.map((r) => r.price));
@@ -54,16 +59,17 @@ async function scoreAll(offers: RawOffer[], minScore: number): Promise<SearchRes
   return out;
 }
 
-async function run(marketplace: SearchMarketplace, query: string, minScore: number, f: SearchFilters = {}): Promise<SearchResult[]> {
+async function run(marketplace: SearchMarketplace, query: string, defaultMinScore: number, f: SearchFilters = {}): Promise<SearchResult[]> {
+  const minScore = f.minScore ?? defaultMinScore;
   const inPrice = (o: RawOffer) => (!f.min || o.price >= f.min) && (!f.max || o.price <= f.max);
   if (marketplace === "shopee") {
     // relevância (1) e não "menor preço": menor preço traz acessório barato; a ordem é feita aqui
     const offers = (await collectShopee(query, 50, undefined, 1))
       .filter((o) => titleMatches(o.title, query) && !isAccessoryFor(o.title, query) && inPrice(o)).slice(0, 24);
-    return applyFilters(await scoreAll(offers, minScore), f).slice(0, RESULTS); // offerLink da Shopee já é o link de afiliado
+    return applyFilters(await scoreAll(offers, minScore, f), f).slice(0, RESULTS); // offerLink da Shopee já é o link de afiliado
   }
   const offers = await searchMercadoLivre(query, RESULTS, { min: f.min, max: f.max });
-  const results = applyFilters(await scoreAll(offers, minScore), f);
+  const results = applyFilters(await scoreAll(offers, minScore, f), f);
   const approved = results.filter((r) => r.approved);
   if (approved.length) {
     const links = await mlAffiliateLinks(approved.map((r) => r.url));
@@ -87,7 +93,11 @@ export async function processSearches(marketplace: SearchMarketplace, max = 3, o
     await db.from("searches").update({ status: "running" }).eq("id", s.id);
     try {
       const cfg = await getSettings();
-      const results = await run(marketplace, s.query, cfg.minScore, (s.filters ?? {}) as SearchFilters);
+      // pedido sem filtro (pedidos do grupo): usa o filtro salvo na tela Avaliadas
+      const saved: SearchFilters = { minScore: cfg.filter.minScore, minDiscount: cfg.filter.minDiscount || undefined, freeShipping: cfg.filter.freeShippingOnly || undefined,
+        min: cfg.filter.minPrice ?? undefined, max: cfg.filter.maxPrice ?? undefined };
+      const f = s.filters && Object.keys(s.filters).length ? (s.filters as SearchFilters) : saved;
+      const results = await run(marketplace, s.query, cfg.minScore, f);
       await db.from("searches").update({ status: "done", results, error: null, processed_at: new Date().toISOString() }).eq("id", s.id);
     } catch (e) {
       await db.from("searches").update({ status: "error", error: (e as Error).message, processed_at: new Date().toISOString() }).eq("id", s.id);

@@ -7,7 +7,11 @@ import type { SellerLevel } from "./db";
 
 export type SellerFilter = "todos" | "oficial" | "top" | "bom";
 export type SortBy = "custo" | "barato" | "vendidos" | "avaliados";
-export interface SearchFilters { seller?: SellerFilter; rating?: number; min?: number; max?: number; sort?: SortBy }
+export interface SearchFilters {
+  seller?: SellerFilter; rating?: number; min?: number; max?: number; sort?: SortBy;
+  /** mesmo filtro da tela Avaliadas: nota antigolpe mínima, desconto mínimo (%) e só frete grátis */
+  minScore?: number; minDiscount?: number; freeShipping?: boolean;
+}
 
 export const SELLER_FILTERS: Record<SellerFilter, string> = {
   todos: "Todos os vendedores",
@@ -87,6 +91,8 @@ export function filtersFromForm(get: (k: string) => string | null): SearchFilter
   return {
     seller: seller in SELLER_FILTERS ? seller : "todos", sort: sort in SORTS ? sort : "custo",
     rating: num("rating"), min: num("min"), max: num("max"),
+    minScore: get("ms") == null || get("ms") === "" ? undefined : Math.max(0, Math.min(100, Math.round(Number(get("ms")) || 0))),
+    minDiscount: num("md"), freeShipping: get("fs") === "on" || undefined,
   };
 }
 
@@ -100,6 +106,9 @@ export function filtersText(f: SearchFilters | null | undefined, brl: (n: number
   else if (f.min) parts.push(`a partir de ${brl(f.min)}`);
   else if (f.max) parts.push(`até ${brl(f.max)}`);
   if (f.rating) parts.push(`⭐ ${String(f.rating).replace(".", ",")}+`);
+  if (f.minScore != null && f.minScore !== 70) parts.push(f.minScore ? `nota ${f.minScore}+` : "passa tudo (menos golpe)");
+  if (f.minDiscount) parts.push(`${f.minDiscount}%+ de desconto`);
+  if (f.freeShipping) parts.push("frete grátis");
   parts.push(SORTS[f.sort ?? "custo"].replace(" (recomendado)", ""));
   return parts.join(" · ");
 }

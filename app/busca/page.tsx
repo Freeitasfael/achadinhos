@@ -86,8 +86,23 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
               <option value="">Todas</option><option value="4">⭐ 4 ou mais</option><option value="4.5">⭐ 4,5 ou mais</option><option value="4.8">⭐ 4,8 ou mais</option>
             </select>
           </label>
-          <label>Preço de (R$)<input name="min" type="number" min={0} step="1" placeholder="sem mínimo" /></label>
-          <label>até (R$)<input name="max" type="number" min={0} step="1" placeholder="sem máximo" /></label>
+          <label>Preço de (R$)<input name="min" type="number" min={0} step="1" placeholder="sem mínimo" defaultValue={cfg.filter.minPrice ?? ""} /></label>
+          <label>até (R$)<input name="max" type="number" min={0} step="1" placeholder="sem máximo" defaultValue={cfg.filter.maxPrice ?? ""} /></label>
+          <label>Nota antigolpe mínima
+            <select name="ms" defaultValue={String(cfg.filter.minScore)}>
+              {[[70, "70 (padrão)"], [80, "80 (rigoroso)"], [60, "60 (solto)"], [50, "50 (bem solto)"], [0, "Passa tudo"], [cfg.filter.minScore, String(cfg.filter.minScore)]]
+                .filter((x, i, a) => a.findIndex((y) => y[0] === x[0]) === i).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select>
+          </label>
+          <label>Desconto mínimo
+            <select name="md" defaultValue={String(cfg.filter.minDiscount)}>
+              {[0, 10, 20, 30, 40, 50, cfg.filter.minDiscount].filter((x, i, a) => a.indexOf(x) === i).sort((a, b) => a - b)
+                .map((v) => <option key={v} value={v}>{v ? `${v}% ou mais` : "qualquer"}</option>)}
+            </select>
+          </label>
+          <label style={{ flexDirection: "row", alignItems: "center", alignSelf: "end", color: "var(--text)" }}>
+            <input type="checkbox" name="fs" defaultChecked={cfg.filter.freeShippingOnly} /> só frete grátis (ML)
+          </label>
           <label>Ordenar por
             <select name="sort" defaultValue="custo">{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           </label>
@@ -97,6 +112,10 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
           barato, nem o mais caro. A nota (0 a 100) junta: confiança do antigolpe (30%), avaliação do produto (20%), quantidade vendida (20%),
           nível do vendedor — loja oficial, MercadoLíder, Shopee Mall/Indicado (15%) — e preço comparado aos outros resultados (15%).
           Use os filtros acima para buscar do seu jeito.
+        </p>
+        <p className="mut" style={{ margin: 0, flexBasis: "100%" }}>
+          ⚠️ Nota, desconto, preço e frete já vêm com o <a href="/ofertas">filtro salvo nas Avaliadas</a> (o padrão é o antigolpe). Pode mudar só para esta busca.
+          Golpe continua sempre barrado. Os pedidos do grupo usam o filtro salvo.
         </p>
       </form>
 
@@ -144,7 +163,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
             {s.status === "error" && <p className="bad">Erro: {s.error}</p>}
             {s.status === "done" && (
               <>
-                <p className="mut">{ok.length} aprovado(s) no antigolpe (score mínimo {cfg.minScore}) · {out.length} descartado(s)</p>
+                <p className="mut">{ok.length} aprovado(s) no antigolpe (nota mínima {(s.filters as SearchFilters | null)?.minScore ?? cfg.minScore}) · {out.length} descartado(s)</p>
                 {ok.length > 0 && (
                   <table>
                     <thead><tr><th></th><th>Produto</th><th>Preço</th><th>Custo-benefício</th><th>Antigolpe</th><th>Link</th></tr></thead>
