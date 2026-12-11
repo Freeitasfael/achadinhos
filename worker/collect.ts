@@ -29,7 +29,7 @@ export async function collectShopeeAll(cfg: Settings): Promise<Ingested[]> {
   for (const [niche, kw] of roundKeywords(cfg, round, SHOPEE_KEYWORDS_PER_RUN)) {
     try {
       for (const o of await collectShopee(kw, 15, niche)) {
-        const r = await ingest(o, cfg.minScore); if (r?.status === "approved") approved.push(r);
+        const r = await ingest(o, cfg.minScore, cfg.filter); if (r?.status === "approved") approved.push(r);
       }
     } catch (e) { log("shopee", kw, e); await alert(`Shopee falhou (${kw}): ${(e as Error).message}`); }
     await new Promise((r) => setTimeout(r, 2000 + Math.random() * 2000)); // espaço entre buscas (a API reclama de chamadas coladas)
@@ -67,7 +67,7 @@ export async function collectMl(cfg: Settings): Promise<{ approved: Ingested[]; 
     const passed: Ingested[] = [];
     for (const o of mlOffers) {
       o.category ??= nicheFor(o.title, cfg.nicheKeywords);
-      const r = await ingest(o, cfg.minScore); if (r?.status === "approved") passed.push(r);
+      const r = await ingest(o, cfg.minScore, cfg.filter); if (r?.status === "approved") passed.push(r);
     }
     const links = await mlAffiliateLinks(passed.map((p) => p.raw.url));
     for (const p of passed) {

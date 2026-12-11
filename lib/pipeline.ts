@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { filterReason, type OfferFilter } from "./offer-filter";
 import { cleanSeasonalTitle } from "./season";
 import { db, type RawOffer } from "./db";
 import { scoreOffer, type TrustResult } from "./trust";
@@ -17,7 +18,8 @@ export interface Ingested {
 }
 
 /** Salva produto e histórico, pontua e grava a oferta. Devolve sempre o resultado (aprovada ou não). */
-export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | null> {
+/** `filter`: filtro do usuário (só na coleta automática; o que você escolhe na mão não passa por ele) */
+export async function ingest(o: RawOffer, minScore: number, filter?: OfferFilter): Promise<Ingested | null> {
   const { data: seller } = await db.from("sellers").upsert({
     marketplace: o.marketplace, external_id: o.seller.externalId, name: o.seller.name,
     rating: o.seller.rating, sales_count: o.seller.sales, is_official: !!o.seller.isOfficial,
@@ -51,11 +53,15 @@ export async function ingest(o: RawOffer, minScore: number): Promise<Ingested | 
   });
   if (repeat) trust.reasons.push(repeat);
 
-  const status = trust.blocked ? "blocked" : repeat ? "rejected" : trust.score >= minScore ? "approved" : "rejected";
+  const byFilter = !trust.blocked && !repeat && filter
+    ? filterReason({ price: o.price, listPrice: o.listPrice, marketplace: o.marketplace, freeShipping: o.freeShipping }, filter) : null;
+  if (byFilter) trust.reasons.push(byFilter);
+  const status = trust.blocked ? "blocked" : repeat || byFilter ? "rejected" : trust.score >= minScore ? "approved" : "rejected";
   const { data: offer } = await db.from("offers").insert({
     product_id: product.id, price: o.price, list_price: o.listPrice,
     trust_score: trust.score, trust_reasons: trust.reasons, status,
     ...(o.commissionRate ? { commission_rate: o.commissionRate } : {}),
+    ...(o.freeShipping != null ? { free_shipping: o.freeShipping } : {}),
   }).select().single();
   if (!offer) return null;
   return { offer, product, raw: o, status, trust };

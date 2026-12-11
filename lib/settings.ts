@@ -1,5 +1,6 @@
 import { db } from "./db";
 import { fold } from "./text";
+import { filterFrom, type OfferFilter } from "./offer-filter";
 
 /** Palavras-chave por nicho: { "casa": ["air fryer", "panela"], ... } */
 export type NicheKeywords = Record<string, string[]>;
@@ -10,6 +11,8 @@ export interface Settings {
   nicheKeywords: NicheKeywords;
   /** % de comissão usada quando a loja não informa (Mercado Livre, Amazon) */
   defaultCommissionPct: number;
+  /** filtro do usuário (tela Avaliadas), depois do antigolpe */
+  filter: OfferFilter;
 }
 
 /** Intervalo mínimo entre posts de uma fila (proteção contra ban). Também garantido no banco (0003). */
@@ -29,6 +32,7 @@ export async function getSettings(): Promise<Settings> {
     minScore: Number(data?.min_score ?? process.env.MIN_TRUST_SCORE ?? 70),
     nicheKeywords: nk && Object.keys(nk).length ? nk : envKeywords(),
     defaultCommissionPct: Number(data?.default_commission_pct ?? 8) || 8,
+    filter: filterFrom(data?.offer_filter, Number(data?.min_score ?? process.env.MIN_TRUST_SCORE ?? 70)),
   };
 }
 
