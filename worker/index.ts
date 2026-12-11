@@ -4,8 +4,9 @@ import { enqueue, ingest, shortLink } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
 import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
 import { answerRequests } from "../lib/requests";
+import { dailyCouponPosts, saveAutoCoupons } from "../lib/coupons-auto";
 import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/campaign-plan";
-import { shopeeEnabled } from "./collectors/shopee";
+import { shopeeCampaigns, shopeeEnabled } from "./collectors/shopee";
 import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
@@ -268,6 +269,17 @@ every("*/5 * * * *", "enquete", weeklyPoll);
 // campanhas com IA: monta os rascunhos pedidos no painel, gera as imagens e o planejamento automático de domingo
 every("* * * * *", "campanhas IA", runPendingPlans);
 every("*/2 * * * *", "imagens das campanhas", makeCampaignImages);
+// cupons: campanhas oficiais da Shopee a cada 6 h; posts de cupons 1 vez por dia (Shopee → ML → Amazon)
+every("20 */6 * * *", "cupons Shopee", async () => {
+  if (!shopeeEnabled()) return;
+  const list = await shopeeCampaigns();
+  const n = await saveAutoCoupons("shopee", list.map((c) => ({
+    ext_id: c.originalLink || c.offerName, title: c.offerName, link: c.offerLink, image_url: c.imageUrl,
+    valid_until: c.periodEndTime ? new Date(c.periodEndTime * 1000).toISOString() : null,
+  })));
+  log(`cupons Shopee: ${n} campanhas`);
+});
+every("*/10 * * * *", "posts de cupons", async () => { const n = await dailyCouponPosts(); if (n) log(`cupons: ${n} post(s) montado(s)`); });
 every("*/30 * * * *", "campanhas da semana", async () => { if (await autoWeeklyPlan()) log("campanhas da semana: rascunhos pedidos à IA"); });
 // pedido no grupo ("procuro air fryer"): responde quando a busca nas lojas termina
 every("* * * * *", "pedidos", async () => {

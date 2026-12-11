@@ -367,6 +367,18 @@ async function enrichSeller(ctx: BrowserContext, offer: RawOffer) {
 }
 
 /** Link de afiliado gerado pelo ML (formato "Link curto" do gerador): https://meli.la/XXXXXXX */
+/** Cupons da página oficial do ML (só leitura: 1 acesso). Devolve as linhas de cada cartão. */
+export async function mlCouponCards(): Promise<string[][]> {
+  return withContext(async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto("https://www.mercadolivre.com.br/cupons", { waitUntil: "domcontentloaded" });
+    checkCaptcha(page.url());
+    await page.locator(".coupon-card").first().waitFor({ timeout: 20000 });
+    await jitter(1500, 3000);
+    return page.evaluate(() => [...document.querySelectorAll(".coupon-card")].map((c) => (c as HTMLElement).innerText.split("\n")));
+  });
+}
+
 export const ML_AFFILIATE_RE = /^https:\/\/meli\.la\/[A-Za-z0-9_-]+$/;
 
 /**

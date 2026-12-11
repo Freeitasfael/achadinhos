@@ -111,3 +111,13 @@ export async function collectShopee(keyword: string, limit = 15, niche?: string,
     } satisfies RawOffer;
   });
 }
+
+/** Campanhas oficiais da Shopee (cupons, frete grátis, datas) com link de afiliado — para o post de cupons */
+export type ShopeeCampaign = { offerName: string; offerLink: string; originalLink: string; imageUrl: string; periodEndTime: number; commissionRate: string };
+export async function shopeeCampaigns(limit = 20): Promise<ShopeeCampaign[]> {
+  const data = await gql<{ shopeeOfferV2: { nodes: ShopeeCampaign[] } }>(
+    `{ shopeeOfferV2(sortType: 2, page: 1, limit: ${limit}) { nodes { offerName offerLink originalLink imageUrl periodEndTime commissionRate } } }`,
+  );
+  const now = Date.now() / 1000;
+  return (data.shopeeOfferV2?.nodes || []).filter((n) => n.offerLink && (!n.periodEndTime || n.periodEndTime > now));
+}

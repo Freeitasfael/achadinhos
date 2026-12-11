@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { domainOk } from "@/lib/trust";
 import { couponPost, type Coupon } from "@/lib/coupon";
+import { dailyCouponPosts } from "@/lib/coupons-auto";
 import { brDate, brl, Head, STORE, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
@@ -38,12 +39,40 @@ async function del(form: FormData) {
   revalidatePath("/cupons");
 }
 
+async function saveAuto(form: FormData) {
+  "use server";
+  const hour = Math.min(20, Math.max(8, Number(form.get("hour")) || 11));
+  await db.from("settings").update({ coupons_auto: form.get("auto") === "on", coupons_approve: form.get("approve") === "on", coupons_hour: hour }).eq("id", 1);
+  revalidatePath("/cupons");
+}
+async function buildNow() {
+  "use server";
+  const n = await dailyCouponPosts(new Date(), true);
+  redirect(n ? "/campanhas" : "/cupons?msg=" + encodeURIComponent("Nenhum cupom bom para postar agora."));
+}
+/** Trocar a imagem tema de uma loja (enviar arquivo) ou apagar para a IA gerar outra */
+async function themeImg(form: FormData) {
+  "use server";
+  const store = String(form.get("store"));
+  const { data: st } = await db.from("settings").select("coupon_images").eq("id", 1).single();
+  const imgs = { ...((st?.coupon_images || {}) as Record<string, string>) };
+  const file = form.get("image") as File | null;
+  if (file && file.size) {
+    if (file.size > 5 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) redirect("/cupons?msg=" + encodeURIComponent("Use JPG, PNG ou WEBP até 5 MB."));
+    const path = `cupons/${store}-${Date.now()}.${file.type.split("/")[1].replace("jpeg", "jpg")}`;
+    const up = await db.storage.from("posts").upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: true });
+    if (!up.error) imgs[store] = db.storage.from("posts").getPublicUrl(path).data.publicUrl;
+  } else delete imgs[store]; // sem arquivo = "gerar outra" (a IA cria no próximo post)
+  await db.from("settings").update({ coupon_images: imgs }).eq("id", 1);
+  revalidatePath("/cupons");
+}
+
 async function toCampaign(form: FormData) {
   "use server";
   const { data: c } = await db.from("coupons").select("*").eq("id", String(form.get("id"))).single();
   if (!c) return;
   await db.from("campaigns").insert({
-    title: `Cupom ${STORE[c.store]} ${c.code}`.slice(0, 80),
+    title: `Cupom ${STORE[c.store]} ${c.code ?? c.title ?? ""}`.slice(0, 80),
     body: couponPost(c as Coupon),
     send_at: new Date(Date.now() + 15 * 60_000).toISOString(),
   });
@@ -58,7 +87,8 @@ function Card({ c }: { c: Coupon }) {
       <div className="row" style={{ justifyContent: "space-between" }}>
         <b className={`st-${c.store}`}>{STORE[c.store]}</b><span className={st[1]}>{st[0]}</span>
       </div>
-      <span className="code">{c.code}</span>
+      {c.code ? <span className="code">{c.code}</span> : <b>{c.title}</b>}
+      {c.source === "auto" && <span className="mut" style={{ fontSize: 12 }}>🤖 achado pelo robô{c.code ? "" : " · sem código: é só Aplicar na loja"}{c.almost_gone ? " · ⚠️ esgotando" : ""}</span>}
       <div>
         {c.discount && <b>{c.discount} OFF </b>}
         {c.min_value ? <span className="mut">mín. {brl(c.min_value)} </span> : null}
@@ -70,8 +100,11 @@ function Card({ c }: { c: Coupon }) {
         {c.tested_at ? ` · testado ${brDate(c.tested_at)}` : ""}
       </div>
       <div className="row" style={{ marginTop: "auto" }}>
-        <form action={mark}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value="valid" /><button className="sm">Funciona</button></form>
-        <form action={mark}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value="invalid" /><button className="sm">Não funciona</button></form>
+        {c.source !== "auto" && <>
+          <form action={mark}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value="valid" /><button className="sm">Funciona</button></form>
+          <form action={mark}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value="invalid" /><button className="sm">Não funciona</button></form>
+        </>}
+        {c.link && <a className="sm" href={c.link} target="_blank" rel="noreferrer">Abrir</a>}
         {c.status === "valid" && !expired && (
           <form action={toCampaign}><input type="hidden" name="id" value={c.id} /><button className="sm primary">Postar no grupo</button></form>
         )}
@@ -81,8 +114,13 @@ function Card({ c }: { c: Coupon }) {
   );
 }
 
-export default async function Cupons() {
-  const { data } = await db.from("coupons").select("*").order("created_at", { ascending: false }).limit(200);
+export default async function Cupons({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  const { msg } = await searchParams;
+  const [{ data }, { data: st }] = await Promise.all([
+    db.from("coupons").select("*").order("created_at", { ascending: false }).limit(300),
+    db.from("settings").select("coupons_auto, coupons_approve, coupons_hour, coupons_last, ml_coupons_at, coupon_images").eq("id", 1).single(),
+  ]);
+  const imgs = (st?.coupon_images || {}) as Record<string, string>;
   const all = (data || []) as Coupon[];
   const now = new Date();
   const live = (c: Coupon) => !(c.valid_until && new Date(c.valid_until) < now);
@@ -95,12 +133,44 @@ export default async function Cupons() {
 
   return (
     <>
-      <Head eyebrow="Grupo" title="Cupons" desc="Cadastre os cupons das lojas, marque se funcionam e mande para o grupo. Vira rascunho em Campanhas para você aprovar." />
+      <Head eyebrow="Grupo" title="Cupons" desc="O robô busca sozinho os cupons do Mercado Livre e as campanhas da Shopee. Os da Amazon você cadastra aqui. Tudo vira post em Campanhas." />
+      {msg && <div className="card" style={{ marginBottom: 12 }}>{msg}</div>}
+
+      <form action={saveAuto} className="card" style={{ display: "grid", gap: 10, marginBottom: 16 }}>
+        <h2 style={{ margin: 0 }}>🤖 Cupons automáticos</h2>
+        <p className="mut" style={{ margin: 0 }}>
+          <b>Mercado Livre:</b> o robô do seu PC lê a página de cupons a cada 6 horas{st?.ml_coupons_at ? ` (última: ${brDate(st.ml_coupons_at)})` : ""}.{" "}
+          <b>Shopee:</b> campanhas oficiais (cupons, frete grátis) pela API de afiliados, já com o seu link, a cada 6 horas.{" "}
+          <b>Amazon:</b> a Amazon não mostra cupons sem login, então cadastre abaixo os que achar.
+        </p>
+        <p className="mut" style={{ margin: 0 }}>Uma vez por dia, no horário abaixo, o robô monta 1 post por loja (Shopee, depois Mercado Livre, depois Amazon, 15 min entre eles) com a imagem de cada loja.</p>
+        <div className="bfilters">
+          <label style={{ flexDirection: "row", alignItems: "center", color: "var(--text)" }}><input type="checkbox" name="auto" defaultChecked={!!st?.coupons_auto} /> postar todo dia</label>
+          <label>Horário<select name="hour" defaultValue={String(st?.coupons_hour ?? 11)}>{Array.from({ length: 13 }, (_, i) => i + 8).map((h) => <option key={h} value={h}>{h}h</option>)}</select></label>
+          <label style={{ flexDirection: "row", alignItems: "center", color: "var(--text)" }}><input type="checkbox" name="approve" defaultChecked={!!st?.coupons_approve} /> já sai aprovado (sem eu revisar)</label>
+        </div>
+        <div className="row"><button className="primary">Salvar</button><button formAction={buildNow}>Montar os posts agora (rascunho)</button></div>
+      </form>
+
+      <details className="card" style={{ marginBottom: 16 }}>
+        <summary><b>Imagem de cada loja</b> <span className="mut">(a IA cria uma na 1ª vez; você pode trocar)</span></summary>
+        <div className="prods" style={{ marginTop: 10 }}>
+          {Object.entries(STORE).map(([k, v]) => (
+            <form key={k} action={themeImg} className="cupom" style={{ borderStyle: "solid" }}>
+              <b className={`st-${k}`}>{v}</b>
+              {imgs[k] ? <img src={imgs[k]} alt="" style={{ width: "100%", aspectRatio: 1, objectFit: "cover", borderRadius: 8 }} /> : <div className="mut">Ainda sem imagem: a IA cria no primeiro post.</div>}
+              <input type="hidden" name="store" value={k} />
+              <input type="file" name="image" accept="image/jpeg,image/png,image/webp" />
+              <div className="row"><button className="sm">Enviar (ou, sem arquivo, gerar outra)</button></div>
+            </form>
+          ))}
+        </div>
+      </details>
       <div className="kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 8 }}>
         {groups.map(([name, list], i) => <div key={name} className={`card kpi${i === 0 ? " tagged" : ""}`}><div className="big">{list.length}</div><div className="lbl">{name.toLowerCase()}</div></div>)}
       </div>
 
-      <h2>Novo cupom</h2>
+      <h2>Novo cupom (Amazon ou outro que você achar)</h2>
       <form action={add} className="card">
         <div className="grid">
           <label>Loja<select name="store">{Object.entries(STORE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
