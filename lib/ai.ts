@@ -3,6 +3,7 @@
  * texto: Claude (Anthropic), ChatGPT (OpenAI) ou Gemini (Google); imagem: OpenAI ou Gemini.
  * As chaves vêm de lib/keys.ts (painel, ou .env se o painel estiver vazio).
  */
+import { redact } from "./text";
 import Anthropic from "@anthropic-ai/sdk";
 import { getKey } from "./keys";
 
@@ -46,6 +47,9 @@ export async function imageConfig() {
 
 /** Pede um texto à IA de texto escolhida. Lança erro se não houver chave ou a IA recusar. */
 export async function aiText(prompt: string, maxTokens = 4000): Promise<string> {
+  try { return await aiTextRaw(prompt, maxTokens); } catch (e) { throw new Error(redact((e as Error).message)); }
+}
+async function aiTextRaw(prompt: string, maxTokens: number): Promise<string> {
   const { provider, model, key } = await textConfig();
   if (!key) throw new Error(`falta a chave da ${PROVIDER_NAME[provider]} (Configurações → Integrações)`);
   if (provider === "anthropic") {
@@ -79,6 +83,9 @@ export async function aiText(prompt: string, maxTokens = 4000): Promise<string> 
  * Devolve os bytes e o tipo.
  */
 export async function aiImage(prompt: string, source?: { bytes: ArrayBuffer; type: string }): Promise<{ bytes: Buffer; type: string }> {
+  try { return await aiImageRaw(prompt, source); } catch (e) { throw new Error(redact((e as Error).message)); }
+}
+async function aiImageRaw(prompt: string, source?: { bytes: ArrayBuffer; type: string }): Promise<{ bytes: Buffer; type: string }> {
   const { provider, model, key } = await imageConfig();
   if (!key) throw new Error(`falta a chave de imagem da ${provider === "openai" ? "OpenAI" : "Gemini"} (Configurações → Integrações)`);
   if (provider === "openai") {

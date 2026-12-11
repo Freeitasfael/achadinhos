@@ -6,6 +6,7 @@ import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../
 import { answerRequests } from "../lib/requests";
 import { radarCopyRender } from "./radar";
 import { applyKeysToEnv } from "../lib/keys";
+import { redact } from "../lib/text";
 import { dailyCouponPosts, saveAutoCoupons } from "../lib/coupons-auto";
 import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/campaign-plan";
 import { shopeeCampaigns, shopeeEnabled } from "./collectors/shopee";
@@ -207,7 +208,7 @@ async function prepImages() {
       await db.from("offers").update({ ai_image_url: url, ai_image_status: "ok" }).eq("id", o.id);
     } catch (e) {
       await db.from("offers").update({ ai_image_status: "error" }).eq("id", o.id);
-      log("foto IA", (e as Error).message);
+      log("foto IA", redact((e as Error).message));
     }
   }
 }
@@ -253,7 +254,7 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
   cron.schedule(expr, async () => {
     if (running) return; running = true;
-    try { await fn(); } catch (e) { log(name, e); } finally { running = false; }
+    try { await fn(); } catch (e) { log(name, redact(String((e as Error)?.message ?? e))); } finally { running = false; }
   });
 }
 

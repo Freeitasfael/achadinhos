@@ -7,6 +7,7 @@
  */
 import crypto from "node:crypto";
 import { db } from "./db";
+import { cleanSecret } from "./text";
 
 /** Tudo o que pode ser configurado no painel (nome = mesmo nome da variável do .env) */
 /** segredos: guardados criptografados e nunca mostrados de volta */
@@ -52,7 +53,8 @@ async function load(): Promise<Map<string, string>> {
 /** Valor da configuração: painel primeiro, depois .env */
 export async function getKey(name: Name): Promise<string | undefined> {
   const v = (await load().catch(() => new Map<string, string>())).get(name);
-  return v || process.env[name] || undefined;
+  const out = v || process.env[name] || undefined;
+  return out && isSecret(name) ? cleanSecret(out) : out;
 }
 
 /** Guarda (ou apaga, com valor vazio) uma configuração do painel */
@@ -90,7 +92,8 @@ export async function applyKeysToEnv() {
   cache = null;
   const map = await load();
   for (const n of [...SECRET_NAMES, ...SETTING_NAMES]) {
-    const v = map.get(n) || original[n];
+    const raw = map.get(n) || original[n];
+    const v = raw && isSecret(n) ? cleanSecret(raw) : raw; // chave com sujeira grudada (ex.: outra variável do .env)
     if (v) process.env[n] = v; else delete process.env[n];
   }
 }
