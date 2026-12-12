@@ -390,8 +390,10 @@ export async function mlProductCoupons(urls: string[]): Promise<Record<string, s
     const page = await ctx.newPage();
     const out: Record<string, string | null> = {};
     for (const u of urls) {
-      await page.goto(u, { waitUntil: "domcontentloaded" });
+      // página que não abre (internet, produto fora do ar) é pulada; captcha para tudo
+      const ok = await page.goto(u, { waitUntil: "domcontentloaded" }).then(() => true).catch(() => false);
       checkCaptcha(page.url());
+      if (!ok) { out[u] = null; continue; }
       const box = page.locator(".ui-vpp-coupons").first();
       out[u] = await box.waitFor({ timeout: 4000 }).then(() => box.innerText()).catch(() => null);
       await jitter(4000, 7000);

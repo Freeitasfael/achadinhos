@@ -20,3 +20,31 @@ describe("cupom aplicável na página do produto", () => {
     expect(parseProductCoupon("R$ 100 com Cupom", 100)).toBeNull();
   });
 });
+
+import { addCouponToPost, couponLines } from "./product-coupon";
+describe("linhas do cupom no post", () => {
+  it("mostra o desconto total sobre o preço cheio", () => {
+    const l = couponLines("🎟️ Com cupom na página: *R$ 489,00*", 489, 529.9, 699);
+    expect(l[0]).toMatch(/\*R\$\s489,00\* \(-30% do preço cheio\)/);
+    expect(l[1]).toContain("Aplicar");
+  });
+  it("entra antes do link e não repete", () => {
+    const post = "🔥 Cafeteira\n\nPor *R$ 529,90*\n🛒 Mercado Livre\n\n👉 https://x/r/a";
+    const out = addCouponToPost(post, ["🎟️ cupom", "_aplique_"]);
+    expect(out).toBe("🔥 Cafeteira\n\nPor *R$ 529,90*\n🛒 Mercado Livre\n🎟️ cupom\n_aplique_\n\n👉 https://x/r/a");
+    expect(addCouponToPost(out, ["🎟️ outro"])).toBe(out);
+  });
+});
+
+describe("cupom com compra mínima maior que o produto", () => {
+  it("não promete preço final", () => {
+    const c = parseProductCoupon("Compre R$ 129 e ganhe 10% OFF | Ver cupons", 27.9);
+    expect(c?.price).toBeUndefined();
+    expect(c?.text).toMatch(/10% OFF\* em compras acima de R\$\s129,00/);
+    expect(couponLines(c!.text, c!.price, 27.9, 64.9)[0]).toBe(c!.text);
+  });
+  it("seguir a loja fica no fim", () => {
+    const c = parseProductCoupon("R$ 126 com Cupom por seguir a loja | R$126,90 com Cupom por seguir a loja", 136.9)!;
+    expect(couponLines(c.text, c.price, 136.9, 319.9)[0]).toMatch(/\*R\$\s126,90\* \(-60% do preço cheio\) — é só seguir a loja$/);
+  });
+});

@@ -1,6 +1,7 @@
 import { aiText, textReady } from "./ai";
 import type { RawOffer } from "./db";
 import { brl } from "./text";
+import { couponLines } from "./product-coupon";
 
 const STORE = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" } as const;
 
@@ -21,7 +22,7 @@ export async function buildPost(o: RawOffer, link: string): Promise<string> {
     ...(o.freeShipping || o.full
       ? [`📦 ${[o.freeShipping && "Frete grátis", o.full && "Enviado pelo Full (chega rápido)"].filter(Boolean).join(" • ")}`]
       : []),
-    ...(o.coupon ? [o.coupon] : []),
+    ...(o.coupon ? couponLines(o.coupon, o.couponPrice, o.price, o.listPrice) : []),
     "",
     `👉 ${link}`,
   ].join("\n");
