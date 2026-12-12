@@ -4,7 +4,7 @@ import { enqueue, ingest, shortLink } from "../lib/pipeline";
 import { getSettings, nicheFor } from "../lib/settings";
 import { replyWhatsApp, sendTelegram, sendWhatsApp, sendWhatsAppPoll } from "../lib/senders";
 import { answerRequests } from "../lib/requests";
-import { radarCopyRender } from "./radar";
+import { radarCopyRender, radarCoupons } from "./radar";
 import { applyKeysToEnv } from "../lib/keys";
 import { redact } from "../lib/text";
 import { dailyCouponPosts, saveAutoCoupons } from "../lib/coupons-auto";
@@ -332,7 +332,10 @@ setTimeout(() => shopeeCoupons().catch((e) => log("cupons Shopee", e)), 60_000);
 applyKeysToEnv().catch((e) => log("chaves do painel", e));
 every("* * * * *", "chaves do painel", applyKeysToEnv);
 // radar de concorrentes: posts marcados para copiar (Shopee e Amazon aqui; ML no PC)
-every("*/2 * * * *", "radar", async () => { const n = await radarCopyRender(); if (n) log(`radar: ${n} post(s) copiado(s) para a fila`); });
+every("*/2 * * * *", "radar", async () => {
+  const c = await radarCoupons(); if (c) log(`radar: cupom colocado em ${c} post(s) da fila`);
+  const n = await radarCopyRender(); if (n) log(`radar: ${n} post(s) copiado(s) para a fila`);
+});
 every("*/10 * * * *", "posts de cupons", async () => { const n = await dailyCouponPosts(); if (n) log(`cupons: ${n} post(s) montado(s)`); });
 every("*/30 * * * *", "campanhas da semana", async () => { if (await autoWeeklyPlan()) log("campanhas da semana: rascunhos pedidos à IA"); });
 // pedido no grupo ("procuro air fryer"): responde quando a busca nas lojas termina

@@ -112,6 +112,7 @@ function Card({ c }: { c: Coupon }) {
         <b className={`st-${c.store}`}>{STORE[c.store]}</b><span className={st[1]}>{st[0]}</span>
       </div>
       {c.code ? <span className="code">{c.code}</span> : <b>{c.title}</b>}
+      {c.source === "radar" && <span className="mut" style={{ fontSize: 12 }}>👀 visto nos grupos de ofertas ({(c as Coupon & { seen_count?: number }).seen_count ?? 1}x hoje){c.link ? " · link de resgate já é o seu" : ""}</span>}
       {c.source === "auto" && <span className="mut" style={{ fontSize: 12 }}>🤖 achado pelo robô{c.code ? "" : " · sem código: é só Aplicar na loja"}{c.almost_gone ? " · ⚠️ esgotando" : ""}</span>}
       <div>
         {c.discount && <b>{c.discount} OFF </b>}
@@ -161,7 +162,7 @@ export default async function Cupons({ searchParams }: { searchParams: Promise<{
 
   return (
     <>
-      <Head eyebrow="Grupo" title="Cupons" desc="O robô busca sozinho os cupons do Mercado Livre e as campanhas da Shopee. Os da Amazon você cadastra aqui. Tudo vira post em Campanhas." />
+      <Head eyebrow="Grupo" title="Cupons" desc="O robô busca sozinho os cupons do Mercado Livre e as campanhas da Shopee, e lê os cupons que aparecem nos grupos que o Radar segue (sempre com o seu link). Os da Amazon você cadastra aqui. Tudo vira post em Campanhas." />
       {msg && <div className="card" style={{ marginBottom: 12 }}>{msg}</div>}
 
       <form action={saveAuto} className="card" style={{ display: "grid", gap: 10, marginBottom: 16 }}>

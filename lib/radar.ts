@@ -10,6 +10,8 @@
 import type { WAMessage, WASocket } from "baileys";
 import { db } from "./db";
 import type { Marketplace, RawOffer } from "./db";
+import { parseRadarCoupon, radarCouponLines, type RadarCoupon } from "./radar-coupons";
+import { addCouponToPost } from "./product-coupon";
 
 export type Store = "shopee" | "mercadolivre" | "amazon";
 export const MODES = { produto: "Só o produto (nosso texto e nossa foto)", produto_texto: "Produto + texto deles (com o nosso link)", texto_imagem: "Texto + imagem deles (só troca o link)" } as const;
@@ -55,18 +57,53 @@ export function guessTitle(text: string): string {
   return "Produto";
 }
 
-/** O texto deles com o nosso link no lugar dos deles (e sem o convite do grupo deles) */
-export function swapText(text: string, ourLink: string): string {
+/**
+ * O texto deles com o NOSSO link. Nenhum link deles sobra: o 1º vira o nosso link do produto,
+ * o de resgate de cupom vira o nosso (se a gente tiver gerado) e todo o resto sai — inclusive o site deles.
+ * Linha que ficou só com "Resgate aqui:" (sem link) também sai.
+ */
+export function swapText(text: string, ourLink: string, ourVoucher?: { theirs: string; ours: string } | null): string {
   let used = false;
   const out = text.split("\n")
     .filter((l) => !/chat\.whatsapp\.com|entre no (nosso )?grupo|grupo vip|t\.me\//i.test(l))
-    .map((l) => l.replace(URL_RE, (u) => {
-      if (!storeOf(u.replace(/[.,;:!?*_~]+$/, ""))) return u;
-      if (used) return ""; // 1 produto por post: o 2º link da loja some
-      used = true; return ourLink;
-    }).replace(/[ \t]+$/, ""))
+    .flatMap((l) => {
+      const had = (l.match(URL_RE) || []).length;
+      const nl = l.replace(URL_RE, (raw) => {
+        const u = raw.replace(/[.,;:!?*_~]+$/, "");
+        if (ourVoucher && u === ourVoucher.theirs) return ourVoucher.ours;
+        if (!used && !/resgat|cupom|cupons/i.test(l)) { used = true; return ourLink; }
+        return ""; // link deles: some
+      }).replace(/[ \t]+$/, "");
+      if (had && !(nl.match(URL_RE) || []).length && nl.replace(/[\p{P}\p{S}\s]/gu, "").length < 40) return []; // sobrou só o rótulo
+      return [nl];
+    })
     .join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return used ? out : `${out}\n\n👉 ${ourLink}`;
+}
+
+/** Links que não são de loja nem de grupo (ex.: o site do concorrente, que leva ao produto) */
+export function otherLinks(text: string): string[] {
+  return (text.match(URL_RE) || []).map((u) => u.replace(/[.,;:!?*_~]+$/, ""))
+    .filter((u) => !storeOf(u) && !/chat\.whatsapp\.com|t\.me\/|wa\.me\/|instagram\.com|youtube\.com|tiktok\.com/i.test(u));
+}
+
+/** Página do site do concorrente → link da loja do produto principal (dado padrão "Product" da página; não clica em nada) */
+export async function landingStoreLink(url: string): Promise<{ store: Store; url: string } | null> {
+  const r = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(10000), headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36" } }).catch(() => null);
+  if (!r?.ok) return null;
+  const direct = storeOf(r.url); if (direct) return { store: direct, url: r.url }; // redirecionou direto para a loja
+  const html = (await r.text()).slice(0, 400_000);
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const j = JSON.parse(m[1]);
+      for (const it of Array.isArray(j) ? j : [j]) {
+        const u = it?.["@type"] === "Product" ? (Array.isArray(it.offers) ? it.offers[0]?.url : it.offers?.url) : null;
+        const s = u ? storeOf(u) : null;
+        if (s) return { store: s, url: u };
+      }
+    } catch { /* bloco quebrado: tenta o próximo */ }
+  }
+  return null;
 }
 
 /** Shopee: ".../Nome-i.123.456" ou "/product/123/456" → loja e item */
@@ -106,11 +143,19 @@ export async function radarCapture(sock: WASocket, m: WAMessage): Promise<boolea
   if (!g) return false;
   const msg = m.message;
   const text = msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? msg.videoMessage?.caption ?? "";
-  const links = storeLinks(text);
-  if (!links.length) return true; // conversa, figurinha… não interessa
+  let links = storeLinks(text);
+  const coupon = parseRadarCoupon(text);
+  // sem link de loja: o concorrente pode usar o site dele (ofertas.xxx.com/p/123) — descobre o produto da loja por trás
+  if (!links.length || (coupon?.voucherUrl && links.length === 1 && links[0].url === coupon.voucherUrl)) {
+    const other = otherLinks(text)[0];
+    const l = other ? await landingStoreLink(other).catch(() => null) : null;
+    if (l) links = [l, ...links];
+  }
+  if (!links.length && !coupon) return true; // conversa, figurinha… não interessa
+  const product = links.find((l) => l.url !== coupon?.voucherUrl);
   let image_url: string | null = null;
   // foto: no modo "texto + imagem", e no ML/Amazon (a loja não dá a foto sem abrir a página)
-  if (msg.imageMessage && (g.mode === "texto_imagem" || links[0].store !== "shopee")) {
+  if (product && msg.imageMessage && (g.mode === "texto_imagem" || product.store !== "shopee")) {
     try {
       const { downloadMediaMessage } = await import("baileys");
       const buf = await downloadMediaMessage(m, "buffer", {}, { logger: undefined as never, reuploadRequest: sock.updateMediaMessage });
@@ -121,16 +166,18 @@ export async function radarCapture(sock: WASocket, m: WAMessage): Promise<boolea
   }
   const { price, listPrice } = parsePrices(text);
   await db.from("radar_posts").upsert({
-    group_jid: chat, msg_id: m.key.id, sender: m.pushName ?? null, text: text.slice(0, 4000), image_url, links,
-    store: links[0].store, title: guessTitle(text), price: price ?? null, list_price: listPrice ?? null,
-    status: g.auto ? "pendente" : "novo", mode: g.mode,
+    group_jid: chat, msg_id: m.key.id, sender: m.pushName ?? null, text: text.slice(0, 4000), image_url,
+    links: product ? [product, ...links.filter((l) => l !== product)] : links,
+    store: product?.store ?? links[0]?.store ?? null, title: guessTitle(text), price: price ?? null, list_price: listPrice ?? null,
+    // só cupom (sem produto): guarda o cupom, não tem o que copiar
+    status: product ? (g.auto ? "pendente" : "novo") : "ignorado", mode: g.mode, coupon: coupon ?? null,
   }, { onConflict: "group_jid,msg_id", ignoreDuplicates: true });
   return true;
 }
 
 // ---------- cópia para a nossa fila ----------
 export type RadarPost = { id: string; group_jid: string; text: string | null; image_url: string | null; links: { store: Store; url: string }[];
-  store: Store | null; title: string | null; price: number | null; list_price: number | null; mode: RadarMode | null };
+  store: Store | null; title: string | null; price: number | null; list_price: number | null; mode: RadarMode | null; coupon?: RadarCoupon | null };
 
 /** Produto mínimo a partir do post (quando não dá para ler a loja direto: ML e Amazon nos modos com texto deles) */
 export function rawFromPost(p: RadarPost, marketplace: Marketplace, externalId: string, url: string, affiliateUrl: string): RawOffer | null {
@@ -145,12 +192,20 @@ export function rawFromPost(p: RadarPost, marketplace: Marketplace, externalId: 
 /** Depois que a oferta entrou na fila: aplica o texto/foto deles conforme o modo */
 export async function applyMode(p: RadarPost, offerId: string) {
   const mode = p.mode ?? "produto";
-  if (mode === "produto") { await db.from("offers").update({ radar_post_id: p.id }).eq("id", offerId); return; }
-  const { data: o } = await db.from("offers").select("post_text").eq("id", offerId).single();
+  // cupom mais novo (o nosso link de resgate é gerado depois da captura)
+  const { data: fresh } = await db.from("radar_posts").select("coupon").eq("id", p.id).single();
+  const c = (fresh?.coupon ?? p.coupon ?? null) as RadarCoupon | null;
+  const { data: o } = await db.from("offers").select("post_text, price").eq("id", offerId).single();
+  if (mode === "produto") {
+    const lines = c && o?.post_text ? radarCouponLines(c, Number(o.price), c.ourVoucher) : [];
+    await db.from("offers").update({ radar_post_id: p.id, ...(lines.length ? { post_text: addCouponToPost(o!.post_text!, lines) } : {}) }).eq("id", offerId);
+    return;
+  }
   const ourLink = o?.post_text?.match(/https?:\/\/\S+\/r\/[\w-]+/)?.[0];
   if (!ourLink || !p.text) return;
+  const voucher = c?.voucherUrl && c.ourVoucher ? { theirs: c.voucherUrl, ours: c.ourVoucher } : null;
   await db.from("offers").update({
-    radar_post_id: p.id, post_text: swapText(p.text, ourLink), ai_text_status: "skip", // a IA não reescreve o texto deles
+    radar_post_id: p.id, post_text: swapText(p.text, ourLink, voucher), ai_text_status: "skip", // a IA não reescreve o texto deles
     ...(mode === "texto_imagem" && p.image_url ? { ai_image_url: p.image_url, ai_image_status: "ok" } : {}),
   }).eq("id", offerId);
 }

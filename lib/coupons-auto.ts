@@ -87,7 +87,17 @@ export async function saveAutoCoupons(store: "mercadolivre" | "shopee", list: {
 }
 
 type Row = { store: string; code: string | null; title: string | null; discount: string | null; description: string | null; min_value: number | null;
-  max_discount: number | null; valid_until: string | null; almost_gone: boolean | null; link: string | null; status: string };
+  max_discount: number | null; valid_until: string | null; almost_gone: boolean | null; link: string | null; status: string;
+  source?: string | null; seen_count?: number | null };
+
+/** Códigos do ML vistos nos grupos de ofertas hoje (2+ vezes = está rodando de verdade) */
+function radarCodeLines(rows: Row[]): string[] {
+  const list = rows.filter((r) => r.source === "radar" && r.code && (r.seen_count ?? 1) >= 2)
+    .sort((a, b) => (b.seen_count ?? 1) - (a.seen_count ?? 1)).slice(0, 5);
+  if (!list.length) return [];
+  return ["🔑 *Códigos que estão rodando hoje* (copie e cole no carrinho; muitos valem só em itens selecionados):",
+    ...list.map((r) => `• \`\`\`${r.code}\`\`\`${r.discount ? ` — ${r.discount} OFF` : ""}`), ""];
+}
 
 const STORE_NAME: Record<string, string> = { shopee: "Shopee", mercadolivre: "Mercado Livre", amazon: "Amazon" };
 const until = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }) : null);
@@ -121,9 +131,10 @@ export function couponsPost(store: string, rows: Row[], pageLink?: string | null
     ].join("\n").trim();
   }
   if (store === "mercadolivre") {
-    const list = [...rows].sort((a, b) => couponValue(b) - couponValue(a)).filter((r) => couponValue(r) > 0).slice(0, 5);
-    if (!list.length && !products.length) return null;
-    if (!list.length) return ["💛 *Cupons do Mercado Livre de hoje*", "", ...productLines(products), "_Cupom tem limite de uso: pode esgotar rápido._"].join("\n").trim();
+    const list = [...rows].filter((r) => r.source !== "radar").sort((a, b) => couponValue(b) - couponValue(a)).filter((r) => couponValue(r) > 0).slice(0, 5);
+    const codes = radarCodeLines(rows);
+    if (!list.length && !products.length && !codes.length) return null;
+    if (!list.length) return ["💛 *Cupons do Mercado Livre de hoje*", "", ...codes, ...productLines(products), "_Cupom tem limite de uso: pode esgotar rápido._"].join("\n").trim();
     const line = (r: Row) => {
       const scope = (r.title || "").replace(/^.*?OFF\s*(em\s+)?/i, "").trim();
       const rules = [r.min_value ? `acima de ${brl(r.min_value)}` : "sem compra mínima", r.max_discount && /%/.test(r.discount || "") ? `limite ${brl(r.max_discount)}` : null].filter(Boolean).join(" · ");
@@ -134,6 +145,7 @@ export function couponsPost(store: string, rows: Row[], pageLink?: string | null
       ...list.map(line), "",
       "É só ativar: entre na página, toque em *Aplicar* no cupom e o desconto entra sozinho no carrinho 👇",
       `👉 ${pageLink || "https://www.mercadolivre.com.br/cupons"}`, "",
+      ...codes,
       ...productLines(products),
       "_Cupom tem limite de uso: pode esgotar rápido._",
     ].join("\n").trim();
