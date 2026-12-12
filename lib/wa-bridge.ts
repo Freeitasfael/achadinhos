@@ -15,6 +15,8 @@ export interface WaBridge {
   reply(jid: string, text: string, quote: { id: string; participant: string; text: string }, imageUrl?: string): Promise<string | undefined>;
   poll(jid: string, name: string, values: string[], secret: Uint8Array): Promise<string | undefined>; // enquete
   groups(): Promise<{ id: string; subject: string; size?: number }[]>;
+  /** entra num grupo pelo código do link de convite (chat.whatsapp.com/CODIGO) */
+  join?(code: string): Promise<{ id: string; subject: string }>;
   logout(): Promise<void>;
 }
 

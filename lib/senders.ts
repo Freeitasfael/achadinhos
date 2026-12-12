@@ -47,6 +47,13 @@ export async function sendWhatsApp(groupJid: string, caption: string, imageUrl?:
   return body?.key?.id;
 }
 
+/** Entra num grupo pelo link de convite (só com o WhatsApp direto, sem Evolution) */
+export async function joinWhatsAppGroup(code: string) {
+  const b = bridge();
+  if (useEvolution() || !b.join) throw new Error("entrar por convite só funciona com o WhatsApp direto do robô");
+  return b.join(code);
+}
+
 export async function listWhatsAppGroups(): Promise<{ id: string; subject: string; size?: number }[]> {
   if (!useEvolution()) return bridge().groups();
   const res = await fetch(

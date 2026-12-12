@@ -231,6 +231,15 @@ export async function waGroups(): Promise<{ id: string; subject: string; size?: 
   });
 }
 
+/** Entra num grupo pelo convite (só lê depois: o Radar nunca escreve em grupo dos outros) */
+export async function waJoin(code: string): Promise<{ id: string; subject: string }> {
+  const s = requireOpen();
+  const id = await s.groupAcceptInvite(code);
+  if (!id) throw new Error("o WhatsApp não aceitou o convite");
+  const meta = await s.groupMetadata(id).catch(() => null);
+  return { id, subject: meta?.subject ?? "grupo" };
+}
+
 export async function waLogout() {
   try { await sock?.logout(); } catch { /* já desconectado */ }
   await clearSession();
@@ -246,5 +255,6 @@ setBridge({
   poll: waPoll,
   reply: waReply,
   groups: waGroups,
+  join: waJoin,
   logout: waLogout,
 });

@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { listWhatsAppGroups } from "@/lib/senders";
+import { joinWhatsAppGroup, listWhatsAppGroups } from "@/lib/senders";
+import { redirect } from "next/navigation";
 import { MODES, type RadarMode } from "@/lib/radar";
 import { Head, STORE, TZ } from "@/lib/ui";
 import { brl } from "@/lib/text";
@@ -15,6 +16,23 @@ async function follow(form: FormData) {
     mode: mode in MODES ? mode : "produto", auto: form.get("auto") === "on",
   });
   revalidatePath("/radar");
+}
+/** Código do convite: "https://chat.whatsapp.com/AbC123..." → "AbC123..." */
+function inviteCode(s: string): string | null {
+  return s.trim().match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]{10,40})/)?.[1] ?? null;
+}
+const JOIN_PER_DAY = 5; // entrar em muitos grupos de uma vez chama a atenção do WhatsApp
+async function joinGroup(form: FormData) {
+  "use server";
+  const back = (k: string, v: string) => redirect(`/radar?${k}=${encodeURIComponent(v)}#entrar`);
+  const code = inviteCode(String(form.get("link") || ""));
+  if (!code) back("erroGrupo", "Cole o link de convite do grupo (https://chat.whatsapp.com/...).");
+  const { count } = await db.from("radar_groups").select("jid", { count: "exact", head: true }).gte("created_at", new Date(Date.now() - 864e5).toISOString());
+  if ((count ?? 0) >= JOIN_PER_DAY) back("erroGrupo", `Limite de ${JOIN_PER_DAY} grupos novos por dia (para proteger o número). Tente amanhã.`);
+  let g: { id: string; subject: string } | null = null;
+  try { g = await joinWhatsAppGroup(code!); } catch (e) { back("erroGrupo", "Não deu para entrar: " + (e as Error).message); }
+  await db.from("radar_groups").upsert({ jid: g!.id, name: g!.subject, active: true, mode: "produto", auto: false });
+  back("okGrupo", `Entrou e já está seguindo: ${g!.subject}`);
 }
 async function unfollow(form: FormData) {
   "use server";
@@ -38,8 +56,9 @@ const ST: Record<string, [string, string]> = {
   novo: ["Novo", "pill"], pendente: ["Copiando…", "pill warn"], copiado: ["Na sua fila ✓", "pill ok"], ignorado: ["Ignorado", "pill mut"], erro: ["Não deu", "pill bad"],
 };
 
-export default async function Radar({ searchParams }: { searchParams: Promise<{ grupo?: string }> }) {
-  const { grupo } = await searchParams;
+export default async function Radar({ searchParams }: { searchParams: Promise<{ grupo?: string; okGrupo?: string; erroGrupo?: string }> }) {
+  const sp = await searchParams;
+  const { grupo } = sp;
   const since7 = new Date(Date.now() - 7 * 864e5).toISOString();
   const [{ data: followed }, { data: ours }, waGroups, { data: posts }, { data: week }] = await Promise.all([
     db.from("radar_groups").select("*").order("created_at"),
@@ -73,6 +92,15 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         <p className="mut" style={{ margin: "8px 0 0" }}>O que você copia entra na <b>sua fila</b> com o seu link de afiliado e passa pelo antigolpe. O ritmo de envio continua o mesmo.
           Com “copiar sozinho” ligado, todo post com link de loja daquele grupo vai para a fila.</p>
       </div>
+
+      <form id="entrar" action={joinGroup} className="card" style={{ marginBottom: 16, display: "grid", gap: 8 }}>
+        <b>➕ Entrar num grupo e seguir</b>
+        <span className="mut">Cole o link de convite de um grupo de ofertas: o robô entra, passa a seguir e começa a ler os cupons e produtos. Ele só lê — nunca escreve lá.
+          Até {JOIN_PER_DAY} grupos novos por dia, para proteger o número.</span>
+        <div className="row"><input name="link" required placeholder="https://chat.whatsapp.com/..." style={{ flex: "1 1 320px" }} /><button className="primary">Entrar e seguir</button></div>
+        {sp.okGrupo && <span className="ok">{sp.okGrupo}</span>}
+        {sp.erroGrupo && <span className="bad">{sp.erroGrupo}</span>}
+      </form>
 
       <h2>Grupos</h2>
       {waGroups === null && <div className="empty">O WhatsApp não está conectado agora; não dá para listar os grupos.</div>}
