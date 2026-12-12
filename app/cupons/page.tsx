@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { domainOk } from "@/lib/trust";
 import { couponPost, type Coupon } from "@/lib/coupon";
-import { dailyCouponPosts, postLink } from "@/lib/coupons-auto";
+import { dailyCouponPosts, postLink, themeImage } from "@/lib/coupons-auto";
+import { resolveUrl } from "@/lib/radar";
+import { shopeeEnabled, shopeeShortLink } from "@/worker/collectors/shopee";
 import { brDate, brl, Head, STORE, TZ } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,28 @@ async function saveAuto(form: FormData) {
   const hour = Math.min(20, Math.max(8, Number(form.get("hour")) || 11));
   await db.from("settings").update({ coupons_auto: form.get("auto") === "on", coupons_approve: form.get("approve") === "on", coupons_hour: hour }).eq("id", 1);
   revalidatePath("/cupons");
+}
+/** Qualquer link da Shopee (até de outro afiliado) vira link com o SEU código */
+async function shopeeLink(form: FormData) {
+  "use server";
+  let url = String(form.get("url") || "").trim();
+  const back = (q: string) => redirect("/cupons?" + q + "#seu-link");
+  if (!/^https?:\/\/([a-z0-9-]+\.)*shopee\.com\.br\//i.test(url)) back("erroLink=" + encodeURIComponent("Cole um link da Shopee (shopee.com.br ou s.shopee.com.br)."));
+  if (/\/\/s\.shopee\.com\.br\//i.test(url)) url = await resolveUrl(url); // link curto: descobre a página de verdade
+  let link = "";
+  try { link = await shopeeShortLink(url, ["grupo"]); }
+  catch (e) { back("erroLink=" + encodeURIComponent("A Shopee não gerou o link: " + (e as Error).message)); }
+  back("seuLink=" + encodeURIComponent(link) + "&pagina=" + encodeURIComponent(url));
+}
+/** Post curto "cupons do dia" com o seu link (vai como rascunho para Campanhas) */
+async function shopeeLinkPost(form: FormData) {
+  "use server";
+  const link = String(form.get("link") || "");
+  if (!/^https:\/\/s\.shopee\.com\.br\//.test(link)) redirect("/cupons");
+  const body = String(form.get("body") || "").trim().replace("{link}", link);
+  await db.from("campaigns").insert({ title: "Cupons Shopee (link)", body, kind: "cupom", status: "draft",
+    send_at: new Date(Date.now() + 10 * 60_000).toISOString(), image_url: await themeImage("shopee") });
+  redirect("/campanhas");
 }
 async function buildNow() {
   "use server";
@@ -114,8 +138,8 @@ function Card({ c }: { c: Coupon }) {
   );
 }
 
-export default async function Cupons({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
-  const { msg } = await searchParams;
+export default async function Cupons({ searchParams }: { searchParams: Promise<{ msg?: string; seuLink?: string; pagina?: string; erroLink?: string }> }) {
+  const { msg, seuLink, pagina, erroLink } = await searchParams;
   const [{ data }, { data: st }, { data: prodRows }] = await Promise.all([
     db.from("coupons").select("*").order("created_at", { ascending: false }).limit(300),
     db.from("settings").select("coupons_auto, coupons_approve, coupons_hour, coupons_last, ml_coupons_at, coupon_images").eq("id", 1).single(),
@@ -170,6 +194,29 @@ export default async function Cupons({ searchParams }: { searchParams: Promise<{
           ))}
         </div>
       </details>
+      <section id="seu-link" className="card" style={{ marginBottom: 16, display: "grid", gap: 10 }}>
+        <h2 style={{ margin: 0 }}>🔗 Link da Shopee com o seu código</h2>
+        <p className="mut" style={{ margin: 0 }}>
+          Viu um link bom de outro grupo (ex.: a página do 12.12 ou de cupons)? Cole aqui: o robô tira o código de afiliado da outra pessoa
+          e gera o mesmo link com o <b>seu</b> — quem comprar por ele dá comissão para você.
+        </p>
+        {!shopeeEnabled() ? <p className="bad" style={{ margin: 0 }}>A Shopee ainda não está ligada (Integrações).</p> : (
+          <form action={shopeeLink} className="row">
+            <input name="url" required placeholder="https://s.shopee.com.br/... ou https://shopee.com.br/m/12-12" style={{ flex: "1 1 320px" }} />
+            <button className="primary">Gerar meu link</button>
+          </form>
+        )}
+        {erroLink && <p className="bad" style={{ margin: 0 }}>{erroLink}</p>}
+        {seuLink && (
+          <form action={shopeeLinkPost} style={{ display: "grid", gap: 8 }}>
+            <div>Seu link: <a href={seuLink} target="_blank" rel="noreferrer"><b>{seuLink}</b></a>{pagina && <span className="mut"> · página: {pagina.slice(0, 80)}</span>}</div>
+            <input type="hidden" name="link" value={seuLink} />
+            <textarea name="body" rows={5} defaultValue={"🧡 *Últimos cupons do dia na Shopee!*\n\nAproveitem: pegue os cupons antes de fechar o carrinho 👇\n👉 {link}\n\n_Cupom tem limite de uso: pode esgotar rápido._"} />
+            <div className="row"><button>Criar post com esse link (rascunho em Campanhas)</button></div>
+          </form>
+        )}
+      </section>
+
       <section className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ marginTop: 0 }}>🎟️ Produtos com cupom aplicável <span className="mut" style={{ fontSize: 13, fontWeight: 400 }}>(Mercado Livre, últimos 3 dias)</span></h2>
         <p className="mut" style={{ marginTop: 0 }}>

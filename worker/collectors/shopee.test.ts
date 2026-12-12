@@ -27,3 +27,12 @@ describe("campanhas da Shopee", () => {
     expect(isRealCampaign("12.12 Frete Grátis + Cupons")).toBe(true);
   });
 });
+
+import { cleanShopeeUrl } from "./shopee";
+describe("link da Shopee de outro afiliado", () => {
+  it("tira o código dele e deixa a página", () => {
+    expect(cleanShopeeUrl("https://shopee.com.br/m/12-12?mmp_pid=an_18325530651&uls_trackid=57bqiqkl00hj&utm_campaign=-&utm_content=-&utm_medium=affiliates&utm_source=an_18325530651&utm_term=fzme8w79wp87"))
+      .toBe("https://shopee.com.br/m/12-12");
+    expect(cleanShopeeUrl("https://shopee.com.br/produto-i.123.456?sp_atk=x&xptdk=y")).toBe("https://shopee.com.br/produto-i.123.456");
+  });
+});

@@ -141,3 +141,19 @@ export async function shopeeCampaigns(limit = 20): Promise<ShopeeCampaign[]> {
 export function isRealCampaign(name: string): boolean {
   return !!name && !/^\s*-/.test(name) && /[a-zà-ú]{3}/i.test(name);
 }
+
+/** Tira de um link da Shopee o código de afiliado de outra pessoa (mmp_pid, utm_*, uls_trackid…) */
+export function cleanShopeeUrl(url: string): string {
+  const u = new URL(url);
+  for (const k of [...u.searchParams.keys()]) if (/^(mmp_pid|uls_trackid|utm_|af_|smtt|sp_atk|xptdk|gads_|deep_and_deferred)/i.test(k)) u.searchParams.delete(k);
+  u.hash = "";
+  return u.toString().replace(/\?$/, "");
+}
+
+/** Link curto com o SEU código de afiliado para qualquer página da Shopee (produto, loja ou campanha como /m/12-12) */
+export async function shopeeShortLink(originUrl: string, subIds: string[] = []): Promise<string> {
+  const q = `mutation{generateShortLink(input:{originUrl:${JSON.stringify(cleanShopeeUrl(originUrl))},subIds:${JSON.stringify(subIds.slice(0, 5))}}){shortLink}}`;
+  const d = await gql<{ generateShortLink: { shortLink: string } }>(q);
+  if (!d.generateShortLink?.shortLink) throw new Error("Shopee não devolveu o link");
+  return d.generateShortLink.shortLink;
+}
