@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:ml": "node --env-file-if-exists=.env --import tsx scripts/test-ml.ts",
     "test:shopee": "node --env-file-if-exists=.env --import tsx scripts/test-shopee.ts",
-    "serve": "node --env-file-if-exists=.env --import tsx server.ts"
+    "serve": "node --env-file-if-exists=.env --import tsx server.ts",
+    "diagnostico": "node --env-file-if-exists=.env --import tsx scripts/diagnostico.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
