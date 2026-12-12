@@ -172,10 +172,11 @@ async function dispatch() {
     }
 
     // falhou em todos os grupos: o produto continua na fila para a próxima vez (não marca como enviado)
-    // depois de 3 tentativas com erro, sai da fila (para um produto com problema não voltar para sempre)
+    // depois de 3 rodadas com erro, sai da fila (para um produto com problema não voltar para sempre)
     if (!ok && failed) {
-      const { count: tries } = await db.from("sends").select("id", { count: "exact", head: true }).eq("offer_id", offer.id).eq("status", "error");
-      if ((tries ?? 0) < 3) { log(`envio falhou em todos os grupos da fila ${q.name}; ${product.title.slice(0, 60)} continua na fila`); continue; }
+      const { count: errors } = await db.from("sends").select("id", { count: "exact", head: true }).eq("offer_id", offer.id).eq("status", "error");
+      const tries = Math.floor((errors ?? 0) / failed); // cada rodada grava 1 erro por grupo: conta rodadas, não grupos
+      if (tries < 3) { log(`envio falhou em todos os grupos da fila ${q.name}; ${product.title.slice(0, 60)} continua na fila`); continue; }
       await db.from("queue_items").delete().eq("id", item.id);
       await db.from("offers").update({ status: "rejected" }).eq("id", offer.id);
       continue;
