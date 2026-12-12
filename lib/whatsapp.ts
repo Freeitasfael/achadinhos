@@ -82,6 +82,31 @@ let status: WaStatus = { state: "connecting" };
 let retries = 0;
 let starting = false;
 const groupCache = new Map<string, { meta: GroupMetadata; at: number }>();
+/** Lista de membros guardada vale no máximo 5 min: com lista velha, quem acabou de entrar não recebe a chave e vê "Aguardando mensagem" */
+export const GROUP_CACHE_MS = 5 * 60_000;
+export const freshGroup = (c: { at: number } | undefined, now = Date.now()) => !!c && now - c.at < GROUP_CACHE_MS;
+
+/** Mensagem ↔ JSON (bytes como base64, números grandes como texto): volta idêntica para reenviar */
+export const packMessage = (m: proto.IMessage) => proto.Message.toObject(proto.Message.fromObject(m), { bytes: String, longs: String });
+export const unpackMessage = (j: unknown) => proto.Message.fromObject(j as object);
+
+/* ── mensagens enviadas (para reenviar quando o celular de alguém pede de novo) ── */
+const sentMem = new Map<string, proto.IMessage>();
+async function rememberSent(m: proto.IWebMessageInfo | undefined) {
+  const id = m?.key?.id;
+  if (!id || !m?.message) return;
+  sentMem.set(id, m.message);
+  if (sentMem.size > 500) sentMem.delete(sentMem.keys().next().value!);
+  await db.from("wa_sent").upsert({ id, message: packMessage(m.message) })
+    .then(({ error }) => error && log("guardar mensagem enviada:", error.message));
+  if (Math.random() < 0.05) await db.from("wa_sent").delete().lt("created_at", new Date(Date.now() - 3 * 864e5).toISOString());
+}
+async function sentMessage(id: string): Promise<proto.IMessage | undefined> {
+  const mem = sentMem.get(id);
+  if (mem) return mem;
+  const { data } = await db.from("wa_sent").select("message").eq("id", id).maybeSingle();
+  return data ? unpackMessage(data.message) : undefined;
+}
 
 export async function startWhatsApp(): Promise<void> {
   if (starting) return;
@@ -97,11 +122,13 @@ export async function startWhatsApp(): Promise<void> {
       markOnlineOnConnect: false,      // não aparece "online" o tempo todo e o celular continua recebendo notificação
       syncFullHistory: false, // só a sincronização mínima padrão (desligar tudo quebra o mapeamento de LIDs)
       generateHighQualityLinkPreview: false,
-      cachedGroupMetadata: async (jid) => groupCache.get(jid)?.meta,
+      cachedGroupMetadata: async (jid) => { const c = groupCache.get(jid); return freshGroup(c) ? c!.meta : undefined; },
       // a enquete da semana: o WhatsApp pede a mensagem original (com a chave) para abrir cada voto
       getMessage: async (key) => {
-        const poll = key.id ? await pollByMsgId(key.id).catch(() => null) : null;
-        if (!poll) return undefined;
+        if (!key.id) return undefined;
+        const poll = await pollByMsgId(key.id).catch(() => null);
+        // posts e respostas: reenvia a mensagem guardada (sem isso fica "Aguardando mensagem" para sempre)
+        if (!poll) return sentMessage(key.id).catch(() => undefined);
         return proto.Message.fromObject({
           messageContextInfo: { messageSecret: Buffer.from(poll.secret, "base64") },
           pollCreationMessageV3: { name: poll.question, options: poll.options.map((o) => ({ optionName: o.label })), selectableOptionsCount: 1 },
@@ -111,6 +138,8 @@ export async function startWhatsApp(): Promise<void> {
     sock.ev.on("creds.update", saveCreds);
     attachEngagement(sock); // só lê reações, respostas, entradas e saídas (não envia nada)
     sock.ev.on("groups.update", (ups) => ups.forEach((u) => u.id && groupCache.delete(u.id)));
+    // entrou ou saiu alguém: a próxima mensagem busca a lista nova e manda a chave para quem chegou
+    sock.ev.on("group-participants.update", (u) => { groupCache.delete(u.id); log(`membros mudaram em ${u.id} (${u.action}): lista atualizada`); });
     sock.ev.on("messages.update", async (ups) => {
       for (const { key, update } of ups) {
         if (!update.pollUpdates?.length || !key.id) continue;
@@ -167,10 +196,11 @@ function requireOpen(): WASocket {
 export async function waSend(jid: string, caption: string, imageUrl?: string): Promise<string | undefined> {
   const s = requireOpen();
   if (imageUrl) {
-    try { return (await s.sendMessage(jid, { image: { url: imageUrl }, caption }))?.key.id ?? undefined; }
+    try { const m = await s.sendMessage(jid, { image: { url: imageUrl }, caption }); await rememberSent(m); return m?.key.id ?? undefined; }
     catch (e) { log("imagem falhou, enviando só texto:", (e as Error).message); }
   }
-  return (await s.sendMessage(jid, { text: caption }))?.key.id ?? undefined;
+  const m = await s.sendMessage(jid, { text: caption }); await rememberSent(m);
+  return m?.key.id ?? undefined;
 }
 
 /** Resposta citando a mensagem de alguém (pedido no grupo) */
@@ -178,10 +208,11 @@ export async function waReply(jid: string, text: string, quote: { id: string; pa
   const s = requireOpen();
   const quoted = { key: { remoteJid: jid, id: quote.id, participant: quote.participant, fromMe: false }, message: { conversation: quote.text } };
   if (imageUrl) {
-    try { return (await s.sendMessage(jid, { image: { url: imageUrl }, caption: text }, { quoted }))?.key.id ?? undefined; }
+    try { const m = await s.sendMessage(jid, { image: { url: imageUrl }, caption: text }, { quoted }); await rememberSent(m); return m?.key.id ?? undefined; }
     catch (e) { log("imagem falhou, respondendo só com texto:", (e as Error).message); }
   }
-  return (await s.sendMessage(jid, { text }, { quoted }))?.key.id ?? undefined;
+  const m = await s.sendMessage(jid, { text }, { quoted }); await rememberSent(m);
+  return m?.key.id ?? undefined;
 }
 
 /** Enquete com 1 escolha; devolve o id da mensagem (os votos chegam ligados a ele) */
