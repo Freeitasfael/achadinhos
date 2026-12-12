@@ -30,3 +30,19 @@ describe("chamada antiga → nova", () => {
     expect(replaceHeadline(old, "🎧 Som limpo no jogo\nFone Gamer ON-1002")).toBe("🎧 Som limpo no jogo\nFone Gamer ON-1002\n\nDe ~R$ 69,72~ por *R$ 29,98* (-57%)\n🛒 Shopee\n\n👉 https://x/r/a");
   });
 });
+
+import { newBrand, spaced } from "./copy";
+describe("chamada com espaço e sem marca inventada", () => {
+  it("linha em branco entre a chamada e o nome", () => {
+    expect(spaced("🧴 Pele irritada pedindo socorro?\nCreme Cicaplast B5+ 50g")).toBe("🧴 Pele irritada pedindo socorro?\n\nCreme Cicaplast B5+ 50g");
+  });
+  it("marca que não está no título é recusada", () => {
+    expect(newBrand("🧴 Pele calma\nCreme Cicaplast Baume B5+ 50g La Roche-Posay", "Creme Cicaplast Baume B5+ 50g Ara2725 com Vitamina")).toBe(true);
+    expect(newBrand("🧴 Pele calma\nCicaplast B5+ La Roche-Posay", "La Roche-Posay Cicaplast Baume B5+ 40ml")).toBe(false);
+    expect(newBrand("🎧 Som forte\nFone Bluetooth TWS", "Fone Bluetooth TWS i12")).toBe(false);
+  });
+  it("chamada nova com 🔥 não é confundida com o formato antigo", () => {
+    expect(isOldHeadline("🔥 Fogão potente\n\nFogão Atlas 4 bocas\n\nDe ~R$ 900~ por *R$ 700*")).toBe(false);
+    expect(isOldHeadline("🔥 Fogão Atlas 4 bocas\n\nDe ~R$ 900~ por *R$ 700*")).toBe(true);
+  });
+});

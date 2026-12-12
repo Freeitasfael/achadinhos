@@ -28,6 +28,16 @@ export async function buildPost(o: RawOffer, link: string): Promise<string> {
   ].join("\n");
 }
 
+/** Chamada em 2 linhas com uma linha em branco entre o benefício e o nome do produto */
+export const spaced = (h: string) => h.split("\n").map((l) => l.trim()).filter(Boolean).join("\n\n");
+
+/** Marcas famosas citadas na chamada que não estão no título (a IA "promoveu" um genérico) */
+const BRANDS = ["la roche-posay", "la roche posay", "apple", "iphone", "samsung", "jbl", "nike", "adidas", "philips", "xiaomi", "sony", "lg", "motorola", "natura", "boticário", "boticario", "loreal", "l'oréal", "nivea", "dove", "vichy", "cerave", "eucerin", "mondial", "electrolux", "brastemp", "dell", "lenovo", "asus", "stanley", "tramontina"];
+export function newBrand(headline: string, title: string): boolean {
+  const h = headline.toLowerCase(), t = title.toLowerCase();
+  return BRANDS.some((b) => new RegExp(`(^|[^a-z])${b.replace(/[-']/g, ".")}([^a-z]|$)`).test(h) && !t.includes(b.replace(/-/g, " ")) && !t.includes(b));
+}
+
 /** Regras da chamada: até 2 linhas, curta, sem preço, número de desconto, link ou exagero */
 export function validHeadline(t: string): boolean {
   const lines = t.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -42,7 +52,9 @@ export const copyAiEnabled = () => process.env.COPY_AI === "on" && textReady();
 /** Post no formato antigo: 1ª linha "🔥 título" seguida de linha em branco */
 export function isOldHeadline(text: string): boolean {
   const [l1, l2] = text.split("\n");
-  return l1.startsWith("🔥 ") && (l2 ?? "").trim() === "";
+  // a chamada nova também pode começar com 🔥, mas depois dela vem o nome do produto, não o preço
+  const l3 = text.split("\n")[2] ?? "";
+  return l1.startsWith("🔥 ") && (l2 ?? "").trim() === "" && /^(De |Por )/.test(l3);
 }
 
 /** Troca só a chamada (o bloco antes da 1ª linha em branco); preço, loja e link continuam iguais */
@@ -70,6 +82,7 @@ async function aiHeadlineOnce(o: RawOffer): Promise<string | null> {
 - exatamente 2 linhas curtas, tom leve, animado e direto, frase natural do jeito que uma pessoa falaria (tem que fazer sentido);
 - linha 1: 1 emoji + o benefício ou a dor que o produto resolve (até 10 palavras);
 - linha 2: o nome limpo do produto, com marca e modelo se tiver (até 8 palavras, sem o título gigante da loja);
+- a marca é SÓ a que está escrita no título; nunca troque nem acrescente marca (produto parecido com um famoso não é o famoso);
 - não cite preço, desconto, frete, cupom nem link; não invente características; sem "imperdível", "corre" ou exagero.
 Exemplo:
 🌬️ Calorão não tem vez com ventinho forte direto pra você!
@@ -78,7 +91,7 @@ Ventilador de Coluna WAP Flow Turbo 50 cm
 Responda só com as 2 linhas.
 
 Produto: ${o.title}`, 2000);
-    return validHeadline(text) ? text : null;
+    return validHeadline(text) && !newBrand(text, o.title) ? spaced(text) : null;
   } catch {
     return null;
   }
