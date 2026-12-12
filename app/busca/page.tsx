@@ -186,7 +186,8 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
                     <summary className="mut">Ver descartados ({out.length}) e o motivo</summary>
                     <table><tbody>{out.map((r, i) => (
                       <tr key={i}><td>{r.title}<div className="mut">{r.reasons.join(" · ")}</div></td>
-                        <td>{brl(r.price)}</td><td><b className="bad">{r.blocked ? "barrado" : r.score}</b></td></tr>))}</tbody></table>
+                        <td>{brl(r.price)}</td><td><b className="bad">{r.blocked ? "barrado" : r.score}</b></td>
+                        <td>{r.url && <a href={r.url} target="_blank" rel="noreferrer" title="Abre a página normal da loja (sem link de afiliado), só para você conferir">abrir</a>}</td></tr>))}</tbody></table>
                   </details>
                 )}
               </>
