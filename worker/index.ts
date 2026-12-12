@@ -24,6 +24,7 @@ import { pruneOldQueue, rankedQueue } from "../lib/ranking";
 import { sendPollResults, sendWeeklyPoll } from "../lib/poll";
 import { achadoDue, achadoHeader, claimAchado, discountOf, lowestSeen, MIN_DISCOUNT } from "../lib/achado";
 import { dedupeQueue } from "../lib/dedupe-queue";
+import { getBridge } from "../lib/wa-bridge";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
 let mlPausedUntil = 0;
@@ -71,6 +72,21 @@ async function processManualLinks() {
   }
 }
 
+/** Mesmo aviso no painel no máximo 1 vez a cada 30 min (o envio roda a cada minuto) */
+const lastAlertAt = new Map<string, number>();
+async function alertOnce(key: string, message: string, level = "error") {
+  if (Date.now() - (lastAlertAt.get(key) ?? 0) < 30 * 60_000) return;
+  lastAlertAt.set(key, Date.now());
+  await alert(message, level).then(() => {}, () => {});
+}
+
+let waDownSince: number | null = null;
+/** WhatsApp interno conectado? (com Evolution não dá para saber daqui: considera que sim) */
+function whatsappReady(): boolean {
+  if (process.env.EVOLUTION_URL) return true;
+  return getBridge()?.status().state === "open";
+}
+
 /** Envio: roda a cada minuto, respeita intervalo aleatório e horário de cada fila */
 async function dispatch() {
   if ((await getSettings()).paused) return;
@@ -83,6 +99,16 @@ async function dispatch() {
     if (hhmm < q.active_from.slice(0, 5) || hhmm > q.active_to.slice(0, 5)) continue;
     // fila sem grupo ativo não consome oferta (senão marcaria como enviada sem enviar)
     if (!q.queue_groups?.some((qg: { groups?: { active?: boolean } }) => qg.groups?.active)) continue;
+    // WhatsApp desconectado: não gasta a vez nem o produto (antes a oferta saía da fila como "enviada" sem ir)
+    const needsWa = q.queue_groups.some((qg: { groups?: { active?: boolean; channel?: string } }) => qg.groups?.active && qg.groups.channel === "whatsapp");
+    if (needsWa && !whatsappReady()) {
+      waDownSince ??= Date.now();
+      // só avisa depois de 5 min fora (ao ligar, o WhatsApp leva alguns segundos para conectar)
+      if (Date.now() - waDownSince > 5 * 60_000)
+        await alertOnce("whatsapp-off", "Envio parado: o WhatsApp do robô não está conectado. Abra WhatsApp no painel e leia o QR de novo.");
+      continue;
+    }
+    if (needsWa) waDownSince = null;
     // os melhores pela nota de "quanto rende" (comissão, cliques, desconto, novidade); a mistura escolhe entre eles
     // um que seja diferente dos últimos posts (outra categoria, outro tipo)
     const ranked = (await rankedQueue(q.id)).slice(0, MIX_WINDOW);
@@ -123,6 +149,7 @@ async function dispatch() {
     const isAchado = !!achadoChoice && await claimAchado(now); // só 1 por dia, mesmo com 2 cópias do robô
     const header = isAchado ? achadoHeader(await lowestSeen(product.id, Number(offer.price))) : "";
     if (isAchado) log(`achado do dia: ${product.title.slice(0, 60)}`);
+    let ok = 0, failed = 0;
     for (const qg of q.queue_groups) {
       const g = qg.groups; if (!g?.active) continue;
       // segunda trava: esta oferta já foi enviada para este grupo? então não repete
@@ -135,13 +162,24 @@ async function dispatch() {
         if (g.channel === "whatsapp") waId = await sendWhatsApp(g.external_id, text, photo);
         else await sendTelegram(g.external_id, text, photo);
         await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, wa_msg_id: waId ?? null, ...(isAchado ? { highlight: true } : {}) });
+        ok++;
       } catch (e) {
+        failed++;
         await db.from("sends").insert({ offer_id: offer.id, group_id: g.id, status: "error", error: (e as Error).message });
         await alert(`Falha ao enviar para ${g.name}: ${(e as Error).message}`, "error");
       }
       await new Promise((r) => setTimeout(r, 4000 + Math.random() * 8000)); // espaço entre grupos
     }
 
+    // falhou em todos os grupos: o produto continua na fila para a próxima vez (não marca como enviado)
+    // depois de 3 tentativas com erro, sai da fila (para um produto com problema não voltar para sempre)
+    if (!ok && failed) {
+      const { count: tries } = await db.from("sends").select("id", { count: "exact", head: true }).eq("offer_id", offer.id).eq("status", "error");
+      if ((tries ?? 0) < 3) { log(`envio falhou em todos os grupos da fila ${q.name}; ${product.title.slice(0, 60)} continua na fila`); continue; }
+      await db.from("queue_items").delete().eq("id", item.id);
+      await db.from("offers").update({ status: "rejected" }).eq("id", offer.id);
+      continue;
+    }
     await db.from("queue_items").delete().eq("id", item.id);
     await db.from("offers").update({ status: "sent" }).eq("id", offer.id);
     await db.from("products").update({ last_posted_at: now.toISOString() }).eq("id", product.id);
@@ -254,7 +292,12 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
   let running = false;
   cron.schedule(expr, async () => {
     if (running) return; running = true;
-    try { await fn(); } catch (e) { log(name, redact(String((e as Error)?.message ?? e))); } finally { running = false; }
+    try { await fn(); } catch (e) {
+      const msg = redact(String((e as Error)?.message ?? e));
+      log(name, msg);
+      // envio e coleta quebrando a cada rodada só apareciam no registro do Render: agora avisam no painel
+      if (name === "dispatch" || name === "collect") await alertOnce(`erro-${name}`, `${name === "dispatch" ? "Envio" : "Coleta"} com erro: ${msg}`);
+    } finally { running = false; }
   });
 }
 
