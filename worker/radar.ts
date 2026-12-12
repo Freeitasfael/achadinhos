@@ -60,15 +60,17 @@ async function saveRadarCoupon(store: string, ext: string, c: RadarCoupon, ourLi
   const until = new Date(`${spDay(new Date())}T23:59:59-03:00`).toISOString();
   const { data: old } = await db.from("coupons").select("id, seen_count").eq("store", store).eq("ext_id", ext).maybeSingle();
   if (old) {
-    await db.from("coupons").update({ seen_count: (old.seen_count ?? 1) + 1, seen_at: new Date().toISOString(), valid_until: until, status: "valid", ...(ourLink ? { link: ourLink } : {}) }).eq("id", old.id);
+    const { error } = await db.from("coupons").update({ seen_count: (old.seen_count ?? 1) + 1, seen_at: new Date().toISOString(), valid_until: until, status: "valid", ...(ourLink ? { link: ourLink } : {}) }).eq("id", old.id);
+    if (error) throw new Error("salvar cupom: " + error.message);
     return;
   }
   const off = c.discount?.replace(/\s*OFF$/i, "") ?? null;
-  await db.from("coupons").insert({
+  const { error } = await db.from("coupons").insert({
     store, ext_id: ext, source: "radar", status: "valid", valid_until: until, seen_at: new Date().toISOString(), code: c.code ?? null, discount: off,
     title: c.code ? `Código ${c.code}${off ? ` (${off} OFF)` : ""}` : `Cupom ${off ? `de ${off} OFF ` : ""}para resgatar`,
     description: "visto num grupo de ofertas", link: ourLink,
   });
+  if (error) throw new Error("salvar cupom: " + error.message);
 }
 
 /** Id do produto da loja a partir do link (Shopee: item; ML: item ou catálogo) */
