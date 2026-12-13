@@ -56,6 +56,8 @@ export async function collectAmazon(input: string, niche?: string): Promise<RawO
   const browser = await chromium.launch({ headless: true });
   try {
     const ctx = await browser.newContext({ locale: "pt-BR", viewport: { width: 1366, height: 900 } });
+    // o empacotador do servidor põe __name(...) nas funções; dentro da página ela não existe
+    await ctx.addInitScript("window.__name = (f) => f");
     const page = await ctx.newPage();
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
     const d = await page.evaluate(() => {

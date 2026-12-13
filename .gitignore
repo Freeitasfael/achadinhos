@@ -15,3 +15,4 @@ scripts/ml-buscas-oculto.vbs
 # amostras de IA para aprovação (local)
 amostras/
 _amostras.ts
+.tmp/
