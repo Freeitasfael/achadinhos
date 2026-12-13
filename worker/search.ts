@@ -90,8 +90,10 @@ async function run(marketplace: SearchMarketplace, query: string, defaultMinScor
 /** Processa os pedidos pendentes de uma loja (um por vez, do mais antigo ao mais novo) */
 export async function processSearches(marketplace: SearchMarketplace, max = 3, onCaptcha?: (e: Error) => void) {
   // pedido que ficou "running" (PC desligou no meio) volta para a fila depois de 20 min
-  await db.from("searches").update({ status: "pending" }).eq("marketplace", marketplace).eq("status", "running")
-    .lt("created_at", new Date(Date.now() - 20 * 60e3).toISOString());
+  // Amazon que ficou "running" quase sempre derrubou o servidor: não tenta de novo (senão vira um ciclo de quedas)
+  await db.from("searches").update(marketplace === "amazon" ? { status: "error", error: "a busca não terminou; tente de novo" } : { status: "pending" })
+    .eq("marketplace", marketplace).eq("status", "running")
+    .lt("created_at", new Date(Date.now() - (marketplace === "amazon" ? 6 : 20) * 60e3).toISOString());
   for (let i = 0; i < max; i++) {
     const { data: s } = await db.from("searches").select("*").eq("marketplace", marketplace).eq("status", "pending")
       .order("created_at").limit(1).maybeSingle();

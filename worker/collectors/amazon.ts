@@ -62,13 +62,16 @@ async function withAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T
 }
 
 async function openAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
-  const browser = await chromium.launch({ headless: true, args: ["--disable-blink-features=AutomationControlled"] });
+  // servidor gratuito tem pouca memória: sem /dev/shm, sem GPU
+  const browser = await chromium.launch({ headless: true, args: ["--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--disable-gpu"] });
   const kill = setTimeout(() => { browser.close().catch(() => {}); }, MAX_MS);
   try {
     const ctx = await browser.newContext({ locale: "pt-BR", viewport: { width: 1366, height: 900 },
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" });
     // o empacotador do servidor põe __name(...) nas funções; dentro da página ela não existe
     await ctx.addInitScript("window.__name = (f) => f");
+    // só o texto da página: imagem, vídeo, fonte e estilo não são baixados (a página fica bem mais leve)
+    await ctx.route("**/*", (route) => (["image", "media", "font", "stylesheet"].includes(route.request().resourceType()) ? route.abort() : route.continue()));
     return await fn(ctx);
   } finally { clearTimeout(kill); await browser.close().catch(() => {}); }
 }
