@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/settings";
 import { brl } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
-const LINK_RE = /https?:\/\/(?:[\w-]+\.)*(?:amazon\.com\.br|amzn\.to|a\.co|link\.amazon)\/[^\s<>"']+/gi;
+const LINK_RE = /https?:\/\/(?:[\w-]+\.)*(?:amazon\.com\.br|amzn\.to|a\.co|link\.amazon|amzlinks\.in)\/[^\s<>"']+/gi;
 
 async function addLinks(form: FormData) {
   "use server";

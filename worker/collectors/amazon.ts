@@ -22,13 +22,13 @@ export async function resolveAsin(input: string): Promise<string> {
   let url: URL;
   try { url = new URL(input.trim()); } catch { throw new Error("link inválido"); }
   const host = url.hostname.toLowerCase();
-  if (host === "amzn.to" || host === "a.co" || host === "link.amazon" || host === "amzn.eu") {
+  if (host === "amzn.to" || host === "a.co" || host === "link.amazon" || host === "amzn.eu" || host === "amzlinks.in") {
     const res = await fetch(url, { redirect: "follow", headers: { "user-agent": "Mozilla/5.0" } });
     const final = new URL(res.url);
     if (!isAmazonBr(final.hostname)) throw new Error(`link curto leva para fora da Amazon Brasil (${final.hostname})`);
     url = final;
   } else if (!isAmazonBr(host)) {
-    throw new Error("só aceito links da amazon.com.br ou amzn.to");
+    throw new Error("só aceito links da amazon.com.br, amzn.to ou link.amazon");
   }
   const asin = parseAsin(url.pathname + "/");
   if (!asin) throw new Error("não achei o código do produto (ASIN) no link");
