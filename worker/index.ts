@@ -369,8 +369,9 @@ refreshWeights().catch((e) => log("desempenho", e));
 every("* * * * *", "buscas", async () => {
   if (shopeeEnabled()) await processSearches("shopee");
   if (mlCollectHere()) await processSearches("mercadolivre");
-  if (amazonEnabled()) await processSearches("amazon", 1); // 1 por vez: a Amazon bloqueia fácil
 });
+// Amazon separada: se ela demorar ou travar, as buscas da Shopee não param junto
+every("* * * * *", "buscas amazon", async () => { if (amazonEnabled()) await processSearches("amazon", 1); }); // 1 por vez: a Amazon bloqueia fácil
 
 if (prepareMlSession()) log("sessão do ML copiada do Secret File");
 // WhatsApp interno (Baileys) quando não há Evolution configurada

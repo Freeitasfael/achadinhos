@@ -49,15 +49,28 @@ export function parseBRL(s?: string | null): number | undefined {
 export class AmazonBlockedError extends Error {}
 
 /** Navegador com o mesmo jeito de um usuário comum (1 por coleta/busca) */
+let amazonLock: Promise<unknown> = Promise.resolve();
+const MAX_MS = 3 * 60_000;
+
+/** 1 navegador da Amazon por vez (o servidor tem pouca memória) e no máximo 3 min: depois fecha à força */
 async function withAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
+  const prev = amazonLock;
+  let release!: () => void;
+  amazonLock = new Promise<void>((r) => (release = r));
+  await prev.catch(() => {});
+  try { return await openAmazon(fn); } finally { release(); }
+}
+
+async function openAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
   const browser = await chromium.launch({ headless: true, args: ["--disable-blink-features=AutomationControlled"] });
+  const kill = setTimeout(() => { browser.close().catch(() => {}); }, MAX_MS);
   try {
     const ctx = await browser.newContext({ locale: "pt-BR", viewport: { width: 1366, height: 900 },
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" });
     // o empacotador do servidor põe __name(...) nas funções; dentro da página ela não existe
     await ctx.addInitScript("window.__name = (f) => f");
     return await fn(ctx);
-  } finally { await browser.close(); }
+  } finally { clearTimeout(kill); await browser.close().catch(() => {}); }
 }
 
 export async function collectAmazon(input: string, niche?: string): Promise<RawOffer> {
