@@ -17,6 +17,8 @@ export interface WaBridge {
   groups(): Promise<{ id: string; subject: string; size?: number }[]>;
   /** entra num grupo pelo código do link de convite (chat.whatsapp.com/CODIGO) */
   join?(code: string): Promise<{ id: string; subject: string }>;
+  /** código do link de convite de um grupo nosso (o robô precisa ser admin) */
+  inviteCode?(jid: string): Promise<string | undefined>;
   logout(): Promise<void>;
 }
 

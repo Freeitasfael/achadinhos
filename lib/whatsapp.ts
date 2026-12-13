@@ -240,6 +240,10 @@ export async function waJoin(code: string): Promise<{ id: string; subject: strin
   return { id, subject: meta?.subject ?? "grupo" };
 }
 
+export async function waInviteCode(jid: string): Promise<string | undefined> {
+  return (await requireOpen().groupInviteCode(jid)) ?? undefined;
+}
+
 export async function waLogout() {
   try { await sock?.logout(); } catch { /* já desconectado */ }
   await clearSession();
@@ -256,5 +260,6 @@ setBridge({
   reply: waReply,
   groups: waGroups,
   join: waJoin,
+  inviteCode: waInviteCode,
   logout: waLogout,
 });

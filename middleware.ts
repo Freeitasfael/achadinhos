@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authEnabled, readSession, SESSION_COOKIE } from "./lib/session";
 
 // Login do painel (tela /login + cookie de sessão assinado). Links curtos /r/* e /api/health ficam públicos.
-const PUBLIC = (p: string) => p === "/login" || p.startsWith("/r/") || p === "/api/health";
+const PUBLIC = (p: string) => p === "/login" || p === "/grupo" || p.startsWith("/r/") || p === "/api/health";
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
