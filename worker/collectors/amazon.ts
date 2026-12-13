@@ -17,12 +17,12 @@ export function parseAsin(url: string): string | undefined {
 
 const isAmazonBr = (h: string) => h === "amazon.com.br" || h.endsWith(".amazon.com.br");
 
-/** Aceita amazon.com.br e amzn.to (segue o redirecionamento). Devolve o ASIN. */
+/** Aceita amazon.com.br, amzn.to e link.amazon (segue o redirecionamento). Devolve o ASIN. */
 export async function resolveAsin(input: string): Promise<string> {
   let url: URL;
   try { url = new URL(input.trim()); } catch { throw new Error("link inválido"); }
   const host = url.hostname.toLowerCase();
-  if (host === "amzn.to" || host === "a.co") {
+  if (host === "amzn.to" || host === "a.co" || host === "link.amazon" || host === "amzn.eu") {
     const res = await fetch(url, { redirect: "follow", headers: { "user-agent": "Mozilla/5.0" } });
     const final = new URL(res.url);
     if (!isAmazonBr(final.hostname)) throw new Error(`link curto leva para fora da Amazon Brasil (${final.hostname})`);

@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/settings";
 import { brl } from "@/lib/ui";
 export const dynamic = "force-dynamic";
 
-const LINK_RE = /https?:\/\/(?:[\w-]+\.)*(?:amazon\.com\.br|amzn\.to|a\.co)\/[^\s<>"']+/gi;
+const LINK_RE = /https?:\/\/(?:[\w-]+\.)*(?:amazon\.com\.br|amzn\.to|a\.co|link\.amazon)\/[^\s<>"']+/gi;
 
 async function addLinks(form: FormData) {
   "use server";
@@ -34,7 +34,7 @@ export default async function Amazon() {
     <>
       <h1>Amazon</h1>
       <p className="mut">
-        Cole links de produtos da Amazon (amazon.com.br ou amzn.to), um por linha. O robô lê cada produto,
+        Cole links de produtos da Amazon (amazon.com.br, amzn.to ou link.amazon), um por linha. O robô lê cada produto,
         troca o link pelo seu {tag ? <>(tag <b>{tag}</b>)</> : <b className="bad">(AMAZON_TAG não configurada no .env)</b>} e passa pelo
         mesmo antigolpe e fila das outras lojas. Processa 1 link a cada 2 minutos.
       </p>

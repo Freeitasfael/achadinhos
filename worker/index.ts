@@ -63,6 +63,9 @@ async function processManualLinks() {
     const r = await ingest(o, cfg.minScore);
     if (!r) throw new Error("falha ao salvar no banco");
     await enqueue([r]);
+    // oferta da Amazon escolhida a dedo: vai para o topo da fila (pedido de 12/12/2026)
+    const { data: top } = await db.from("queue_items").select("pin").not("pin", "is", null).order("pin").limit(1);
+    await db.from("queue_items").update({ pin: (top?.[0]?.pin ?? 0) - 1 }).eq("offer_id", r.offer.id);
     await done({ status: "done", offer_id: r.offer.id, error: null });
     log(`amazon: ${o.title} → ${r.status} (${r.trust.score})`);
   } catch (e) {
