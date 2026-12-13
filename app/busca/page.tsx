@@ -6,6 +6,7 @@ import { brl } from "@/lib/ui";
 import { filtersFromForm, filtersText, LEVEL_LABEL, SELLER_FILTERS, SORTS, soldText, type SearchFilters } from "@/lib/value";
 import type { SellerLevel } from "@/lib/db";
 import { shopeeEnabled } from "@/worker/collectors/shopee";
+import { getKey } from "@/lib/keys";
 import AutoRefresh from "../whatsapp/refresh";
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ interface Result {
   level?: SellerLevel; rating?: number; sold?: number; value?: number; why?: string[];
 }
 
-const STORE: Record<string, string> = { mercadolivre: "Mercado Livre", shopee: "Shopee" };
+const STORE: Record<string, string> = { mercadolivre: "Mercado Livre", shopee: "Shopee", amazon: "Amazon" };
 
 async function search(form: FormData) {
   "use server";
@@ -58,6 +59,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
     limit: ["passou do limite", "pill bad"], error: ["erro", "pill bad"],
   };
   const shopee = shopeeEnabled();
+  const amazon = !!(await getKey("AMAZON_TAG"));
   const busy = rows?.some((r) => r.status === "pending" || r.status === "running");
 
   return (
@@ -67,7 +69,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
       <p className="mut">
         Digite o produto. O robô busca na loja, passa cada resultado pelo antigolpe (vendedor, avaliações, desconto
         suspeito, histórico de preço) e mostra os aprovados já com o seu link de afiliado. Nada é postado no grupo.
-        Mercado Livre: processado pelo seu PC (precisa estar ligado), leva 1 a 3 min.
+        Mercado Livre: processado pelo seu PC (precisa estar ligado), leva 1 a 3 min. Amazon: o robô confere vendedor e nota dos 6 primeiros produtos, leva 1 a 2 min.
       </p>
       {erro && <p className="bad">{erro}</p>}
       <form action={search} className="card" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -75,6 +77,9 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
         <label><input type="checkbox" name="store" value="mercadolivre" defaultChecked /> Mercado Livre</label>
         <label title={shopee ? "" : "aguardando a Shopee liberar a API"}>
           <input type="checkbox" name="store" value="shopee" defaultChecked={shopee} disabled={!shopee} /> Shopee{!shopee && " (API pendente)"}
+        </label>
+        <label title={amazon ? "abre os 6 primeiros produtos para conferir o vendedor; leva 1 a 2 min" : "coloque o seu ID de Associado em Integrações"}>
+          <input type="checkbox" name="store" value="amazon" defaultChecked={amazon} disabled={!amazon} /> Amazon{!amazon && " (sem ID de Associado)"}
         </label>
         <button className="primary">Buscar</button>
         <div className="bfilters">

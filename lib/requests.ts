@@ -82,7 +82,7 @@ export async function onGroupText(groupId: string, jid: string, name: string | n
   const { data: recent } = await db.from("searches").select("id, marketplace").eq("query", query).gte("created_at", since)
     .in("status", ["pending", "running", "done"]).order("created_at", { ascending: false });
   const ids: string[] = [];
-  for (const mk of ["shopee", "mercadolivre"] as const) {
+  for (const mk of ["shopee", "mercadolivre", ...(process.env.AMAZON_TAG ? ["amazon" as const] : [])]) {
     const hit = recent?.find((r) => r.marketplace === mk);
     if (hit) { ids.push(hit.id); continue; }
     const { data } = await db.from("searches").insert({ query, marketplace: mk }).select("id").single();
@@ -95,7 +95,7 @@ type Req = { id: string; group_id: string; jid: string; name: string | null; wa_
 type Search = { id: string; marketplace: string; status: string; results: (Found & { url: string; affiliateUrl?: string; seller?: string; score: number; approved: boolean })[] | null };
 export type Replier = (groupJid: string, text: string, quote: { id: string; participant: string; text: string }, imageUrl?: string) => Promise<unknown>;
 
-const STORE: Record<string, string> = { shopee: "Shopee", mercadolivre: "Mercado Livre" };
+const STORE: Record<string, string> = { shopee: "Shopee", mercadolivre: "Mercado Livre", amazon: "Amazon" };
 
 /** Responde os pedidos que já têm resultado (roda a cada minuto; no máximo 3 por vez, com espaço entre eles) */
 export async function answerRequests(reply: Replier, makeLink: (target: string, title: string, groupId: string) => Promise<string>, now = new Date()) {

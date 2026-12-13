@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { chromium, type BrowserContext } from "playwright";
 import type { RawOffer } from "../../lib/db";
 
 /**
@@ -48,18 +48,70 @@ export function parseBRL(s?: string | null): number | undefined {
 
 export class AmazonBlockedError extends Error {}
 
+/** Navegador com o mesmo jeito de um usuário comum (1 por coleta/busca) */
+async function withAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
+  const browser = await chromium.launch({ headless: true, args: ["--disable-blink-features=AutomationControlled"] });
+  try {
+    const ctx = await browser.newContext({ locale: "pt-BR", viewport: { width: 1366, height: 900 },
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" });
+    // o empacotador do servidor põe __name(...) nas funções; dentro da página ela não existe
+    await ctx.addInitScript("window.__name = (f) => f");
+    return await fn(ctx);
+  } finally { await browser.close(); }
+}
+
 export async function collectAmazon(input: string, niche?: string): Promise<RawOffer> {
   if (!amazonEnabled()) throw new Error("AMAZON_TAG não configurada no .env");
   const asin = await resolveAsin(input);
-  const url = `https://www.amazon.com.br/dp/${asin}`;
+  return withAmazon((ctx) => readProduct(ctx, asin, niche));
+}
 
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const ctx = await browser.newContext({ locale: "pt-BR", viewport: { width: 1366, height: 900 } });
-    // o empacotador do servidor põe __name(...) nas funções; dentro da página ela não existe
-    await ctx.addInitScript("window.__name = (f) => f");
+const pause = (min: number, max: number) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+
+/**
+ * Busca na Amazon (tela Buscar produtos e pedidos do grupo). A lista não mostra o vendedor,
+ * então abre só os primeiros produtos que combinam (devagar) para o antigolpe ter vendedor, nota e preço.
+ */
+export async function searchAmazon(query: string, opts: { max?: number; min?: number; maxPrice?: number; matches?: (title: string) => boolean } = {}): Promise<RawOffer[]> {
+  if (!amazonEnabled()) throw new Error("AMAZON_TAG não configurada");
+  return withAmazon(async (ctx) => {
     const page = await ctx.newPage();
+    await page.goto(`https://www.amazon.com.br/s?k=${encodeURIComponent(query)}`, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const list = await page.evaluate(() => {
+      const captcha = !!document.querySelector("form[action*='validateCaptcha']");
+      const items = [...document.querySelectorAll("[data-component-type='s-search-result'][data-asin]")].map((el) => {
+        const t = (el as HTMLElement).innerText;
+        return {
+          asin: el.getAttribute("data-asin") || "",
+          title: el.querySelector("h2")?.textContent?.trim() || "",
+          price: el.querySelector(".a-price:not(.a-text-price) .a-offscreen")?.textContent || "",
+          sponsored: /Patrocinado/i.test(t.slice(0, 200)),
+        };
+      });
+      return { captcha, items };
+    });
+    if (list.captcha) throw new AmazonBlockedError("a Amazon pediu captcha; tente de novo mais tarde");
+    const picks = list.items
+      .filter((i) => /^[A-Z0-9]{10}$/.test(i.asin) && i.title && !i.sponsored && (!opts.matches || opts.matches(i.title)))
+      .filter((i) => { const p = parseBRL(i.price); return !!p && (!opts.min || p >= opts.min) && (!opts.maxPrice || p <= opts.maxPrice); })
+      .slice(0, opts.max ?? 6);
+    const out: RawOffer[] = [];
+    for (const i of picks) {
+      await pause(2500, 4500);
+      try { out.push(await readProduct(ctx, i.asin)); } catch (e) {
+        if (e instanceof AmazonBlockedError) break; // para na hora: não insiste
+      }
+    }
+    return out;
+  });
+}
+
+async function readProduct(ctx: BrowserContext, asin: string, niche?: string): Promise<RawOffer> {
+  const url = `https://www.amazon.com.br/dp/${asin}`;
+  const page = await ctx.newPage();
+  try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+
     const d = await page.evaluate(() => {
       const q = (s: string) => document.querySelector(s);
       const txt = (s: string) => q(s)?.textContent?.trim() || undefined;
@@ -112,5 +164,5 @@ export async function collectAmazon(input: string, niche?: string): Promise<RawO
       // nº de avaliações como indicador de volume (a Amazon não mostra vendas)
       productSales: reviews,
     };
-  } finally { await browser.close(); }
+  } finally { await page.close().catch(() => {}); }
 }

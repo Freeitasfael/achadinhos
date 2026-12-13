@@ -354,6 +354,7 @@ refreshWeights().catch((e) => log("desempenho", e));
 every("* * * * *", "buscas", async () => {
   if (shopeeEnabled()) await processSearches("shopee");
   if (mlCollectHere()) await processSearches("mercadolivre");
+  if (amazonEnabled()) await processSearches("amazon", 1); // 1 por vez: a Amazon bloqueia fácil
 });
 
 if (prepareMlSession()) log("sessão do ML copiada do Secret File");

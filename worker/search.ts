@@ -11,8 +11,9 @@ import { scoreOffer } from "../lib/trust";
 import { filterReason } from "../lib/offer-filter";
 import { CaptchaError, isAccessoryFor, mlAffiliateLinks, searchMercadoLivre, titleMatches } from "./collectors/mercadolivre";
 import { collectShopee } from "./collectors/shopee";
+import { AmazonBlockedError, searchAmazon } from "./collectors/amazon";
 
-export type SearchMarketplace = "mercadolivre" | "shopee";
+export type SearchMarketplace = "mercadolivre" | "shopee" | "amazon";
 
 export interface SearchResult {
   title: string; price: number; listPrice?: number; url: string; affiliateUrl?: string; image?: string;
@@ -68,6 +69,11 @@ async function run(marketplace: SearchMarketplace, query: string, defaultMinScor
       .filter((o) => titleMatches(o.title, query) && !isAccessoryFor(o.title, query) && inPrice(o)).slice(0, 24);
     return applyFilters(await scoreAll(offers, minScore, f), f).slice(0, RESULTS); // offerLink da Shopee já é o link de afiliado
   }
+  if (marketplace === "amazon") {
+    // o link do produto já sai com a sua etiqueta (plimofertas-20)
+    const offers = await searchAmazon(query, { max: 6, min: f.min, maxPrice: f.max, matches: (t) => titleMatches(t, query) && !isAccessoryFor(t, query) });
+    return applyFilters(await scoreAll(offers, minScore, f), f).slice(0, RESULTS);
+  }
   const offers = await searchMercadoLivre(query, RESULTS, { min: f.min, max: f.max });
   const results = applyFilters(await scoreAll(offers, minScore, f), f);
   const approved = results.filter((r) => r.approved);
@@ -102,6 +108,7 @@ export async function processSearches(marketplace: SearchMarketplace, max = 3, o
     } catch (e) {
       await db.from("searches").update({ status: "error", error: (e as Error).message, processed_at: new Date().toISOString() }).eq("id", s.id);
       if (e instanceof CaptchaError) { onCaptcha?.(e); return; }
+      if (e instanceof AmazonBlockedError) return; // Amazon pediu captcha: deixa o resto para depois
     }
   }
 }
