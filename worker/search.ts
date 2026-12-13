@@ -110,7 +110,7 @@ export async function processSearches(marketplace: SearchMarketplace, max = 3, o
     } catch (e) {
       await db.from("searches").update({ status: "error", error: (e as Error).message, processed_at: new Date().toISOString() }).eq("id", s.id);
       if (e instanceof CaptchaError) { onCaptcha?.(e); return; }
-      if (e instanceof AmazonBlockedError) return; // Amazon pediu captcha: deixa o resto para depois
+      if (e instanceof AmazonBlockedError) { onCaptcha?.(e); return; } // Amazon pediu captcha: deixa o resto para depois
     }
   }
 }

@@ -69,7 +69,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<{ 
       <p className="mut">
         Digite o produto. O robô busca na loja, passa cada resultado pelo antigolpe (vendedor, avaliações, desconto
         suspeito, histórico de preço) e mostra os aprovados já com o seu link de afiliado. Nada é postado no grupo.
-        Mercado Livre: processado pelo seu PC (precisa estar ligado), leva 1 a 3 min. Amazon: o robô confere vendedor e nota dos 6 primeiros produtos, leva 1 a 2 min.
+        Mercado Livre: processado pelo seu PC (precisa estar ligado), leva 1 a 3 min. Amazon: processada pelo seu PC (precisa estar ligado); o robô confere vendedor e nota dos 6 primeiros produtos, leva 1 a 3 min.
       </p>
       {erro && <p className="bad">{erro}</p>}
       <form action={search} className="card" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>

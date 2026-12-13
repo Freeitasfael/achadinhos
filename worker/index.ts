@@ -370,8 +370,7 @@ every("* * * * *", "buscas", async () => {
   if (shopeeEnabled()) await processSearches("shopee");
   if (mlCollectHere()) await processSearches("mercadolivre");
 });
-// Amazon separada: se ela demorar ou travar, as buscas da Shopee não param junto
-every("* * * * *", "buscas amazon", async () => { if (amazonEnabled()) await processSearches("amazon", 1); }); // 1 por vez: a Amazon bloqueia fácil
+// buscas da Amazon: no PC (npm run ml:buscas). No Render gratuito o navegador da busca travava o servidor.
 
 if (prepareMlSession()) log("sessão do ML copiada do Secret File");
 // WhatsApp interno (Baileys) quando não há Evolution configurada
