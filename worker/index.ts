@@ -24,6 +24,7 @@ import { pruneOldQueue, rankedQueue } from "../lib/ranking";
 import { sendPollResults, sendWeeklyPoll } from "../lib/poll";
 import { achadoDue, achadoHeader, claimAchado, discountOf, lowestSeen, MIN_DISCOUNT } from "../lib/achado";
 import { dedupeQueue } from "../lib/dedupe-queue";
+import { cheaperElsewhere } from "./price-compare";
 import { getBridge } from "../lib/wa-bridge";
 
 const ML_PAUSE_MS = 6 * 60 * 60 * 1000;
@@ -137,7 +138,18 @@ async function dispatch() {
     const achadoChoice = achadoPool.length ? pickNext(achadoPool.map(mixItem), recent) : undefined;
     // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
     const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1);
-    const item = pinned ?? head.find((h) => h.id === choice?.id) ?? head[0];
+    let item = pinned ?? head.find((h) => h.id === choice?.id) ?? head[0];
+    // antes de postar: o mesmo produto está mais barato em outra loja? então vai o mais barato (worker/price-compare.ts)
+    const checkedAt = item.offers.price_check?.at ? Date.parse(item.offers.price_check.at) : 0;
+    if (Date.now() - checkedAt > 12 * 3600e3) {
+      const swap = await cheaperElsewhere(item.offers).catch((e) => { log("comparar lojas", e); return null; });
+      if (swap) {
+        const { data: rep } = await db.from("queue_items").select("*, offers(*, products(*))").eq("offer_id", swap).eq("queue_id", q.id).maybeSingle();
+        if (!rep?.offers) continue; // tenta na próxima vez
+        log(`mais barato em outra loja: ${item.offers.products.title.slice(0, 50)} → ${rep.offers.products.marketplace} ${rep.offers.price}`);
+        item = rep;
+      }
+    }
 
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
     // Evita envio duplo quando duas cópias do robô rodam juntas (troca de versão no Render).
