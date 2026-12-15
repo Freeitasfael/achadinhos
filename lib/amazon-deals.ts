@@ -55,20 +55,32 @@ export function parseDealCard(asin: string, title: string, text: string): Amazon
   return { asin, title: title.trim(), price, listPrice: list && price && list > price ? list : undefined, pctOff, prime };
 }
 
-// acessório (1ª palavra do título): "Balde de gelo para cerveja", "Copo gin tônica", "Camiseta Black Label" não são bebida
-const ACESSORIO = /^(baldes?|copos?|porta|camisetas?|camisas?|abridor(es)?|canecas?|bon[eé]s?)\b/i;
-const ALCOOL = /\b(whisky|whiskey|u[ií]sque|vodka|vinhos?|espumantes?|champagne|cervejas?|chopp?|gin|licor(es)?|cacha[cç]a|rum|tequila|conhaque|baileys|aperitivo|saqu[eê]|sake|drinks? prontos?|heineken|budweiser|brahma|skol|stella artois|amstel|spaten|smirnoff|absolut|c[iî]roc|johnnie walker|jack daniel['’]?s|chivas|ballantine['’]?s|jameson|glenlivet|old parr|buchanan['’]?s|red label|black label|j[aä]germeister|aperol|campari|bacardi|tanqueray|beefeater|gordon['’]?s|ype?i[oó]ca)(?![\wÀ-ú])/i;
-// "Corona" e "Bombay" também são chuveiro, cadeira, capa...: só contam com cara de bebida (ml, litro, garrafa, lata).
+// roupa (1ª palavra do título) nunca é bebida: "Camiseta Black Label", "Boné Heineken"
+const ROUPA = /^(camisetas?|camisas?|bon[eé]s?)(?![\wÀ-ú])/i;
+// recipiente (1ª palavra): "Balde de gelo para cerveja", "Copo gin tônica", "Copo Stanley 473ml" não são bebida,
+// MAS "Balde Heineken com 6 long necks", "Copo Heineken Kit com 6 latas", "Caneca Chopp Brahma" são (ver CARA_DE_PACK)
+const RECIPIENTE = /^(baldes?|copos?|porta|abridor(es)?|canecas?|garrafas? t[eé]rmicas?)(?![\wÀ-ú])/i;
+// palavras genéricas: num recipiente não contam ("Copo para whisky", "Balde de gelo para cerveja")
+const ALCOOL_GENERICO = /\b(whisky|whiskey|u[ií]sque|vodka|vinhos?|espumantes?|champagne|cervejas?|chopp?|gin|licor(es)?|cacha[cç]a|rum|tequila|conhaque|aperitivo|saqu[eê]|sake|drinks? prontos?)(?![\wÀ-ú])/i;
+// marcas de bebida: contam sempre (menos em roupa)
+const MARCAS = /\b(baileys|heineken|budweiser|brahma|skol|stella artois|amstel|spaten|eisenbahn|itaipava|michelob|beck['’]?s|original pilsen|antarctica original|smirnoff|absolut|c[iî]roc|johnnie walker|jack daniel['’]?s|chivas|ballantine['’]?s|jameson|glenlivet|old parr|buchanan['’]?s|red label|black label|j[aä]germeister|aperol|campari|bacardi|tanqueray|beefeater|gordon['’]?s|ype?i[oó]ca)(?![\wÀ-ú])/i;
+// marcas que também são outra coisa (chuveiro Corona, capa Bombay, cadeira Petra, mochila Colorado...):
+// só contam com cara de bebida (ml, litro, garrafa, lata, unidades, chopp).
 // "5,5 L/min" é vazão de chuveiro, não litro de bebida; "Extra" sozinho não conta ("Chuveiro Corona Extra").
-const ALCOOL_CTX = /\b(corona|bombay)\b/i;
-const BEBIDA = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litros?)\b(?!\/)|\b(garrafas?|latas?|long ?necks?|cervejas?|sapphire|gin|pack com)\b/i;
+const MARCAS_CTX = /\b(corona|bombay|stella|antarctica|colorado|patagonia|petra|bohemia)\b/i;
+const BEBIDA = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litros?)\b(?!\/)|\b(garrafas?|latas?|long ?necks?|cervejas?|sapphire|gin|pack com|unidades|chopp)\b/i;
+// pack de bebida num título de recipiente: "6 latas", "long necks", "chopp", "unidades".
+// "Porta Long Neck Térmico" e "Porta Lata" (singular, sem número) continuam acessório.
+const CARA_DE_PACK = /\b(latas|long ?necks|chopp|unidades)\b|\b\d+\s*(?:latas?|long ?necks?|garrafas?)\b/i;
 // "Long Neck" sozinho também é porta-garrafa: só conta com cerveja ou ml
 const LONG_NECK = /\blong ?necks?\b/i;
 const LONG_NECK_BEBIDA = /\bcervejas?\b|\b\d+\s*ml\b/i;
 export const isAlcohol = (title: string) => {
   const t = title.trim();
-  if (ACESSORIO.test(t)) return false;
-  return ALCOOL.test(t) || (ALCOOL_CTX.test(t) && BEBIDA.test(t)) || (LONG_NECK.test(t) && LONG_NECK_BEBIDA.test(t));
+  if (ROUPA.test(t)) return false;
+  // recipiente: ml sozinho é a capacidade do copo ("Copo Stanley 473ml"); só é bebida com pack ou marca
+  if (RECIPIENTE.test(t)) return CARA_DE_PACK.test(t) || MARCAS.test(t);
+  return ALCOOL_GENERICO.test(t) || MARCAS.test(t) || (MARCAS_CTX.test(t) && BEBIDA.test(t)) || (LONG_NECK.test(t) && LONG_NECK_BEBIDA.test(t));
 };
 
 /** % de desconto calculado pelo preço cheio (o card pode arredondar ou exagerar) */

@@ -172,3 +172,19 @@ describe("correções da revisão (05f42c6)", () => {
       expect(addPrimeToPost(post, "minhatag-20", card, page)).toContain("⭐ *Preço exclusivo para assinantes Amazon Prime*");
   });
 });
+
+describe("correções da revisão (3c59a61/5d24d29): bebida com título de acessório", () => {
+  it("recipiente com pack ou marca de bebida é bebida", () => {
+    for (const t of ["Balde Heineken com 6 long necks 330ml", "Copo Heineken Kit com 6 latas 350ml", "Caneca Chopp Brahma",
+      "Long Neck Stella 6 unidades", "Original Pilsen Lata 350ml 12 unidades", "Cerveja Eisenbahn Pilsen 350ml",
+      "Itaipava 12 latas", "Michelob Ultra 330ml", "Beck's 6 long necks", "Antarctica Subzero 12 latas 350ml",
+      "Petra Puro Malte 350ml 12 unidades", "Bohemia Pilsen Lata 350ml", "Colorado Appia 600ml", "Patagonia Amber Lager 740ml"])
+      expect(isAlcohol(t), t).toBe(true);
+  });
+  it("acessórios, roupas e chuveiros continuam passando", () => {
+    for (const t of ["Copo Stanley com Gin", "Copo Stanley 473ml", "Caneca Térmica 500ml", "Garrafa Térmica 1L",
+      "Balde de gelo para cerveja", "Camiseta Black Label", "Camiseta Heineken", "Chuveiro Corona Extra 5500W",
+      "Ducha Corona 220V 5,5 L/min", "Porta Long Neck Térmico", "Porta Lata Térmico", "Mochila Colorado", "Cadeira Petra"])
+      expect(isAlcohol(t), t).toBe(false);
+  });
+});
