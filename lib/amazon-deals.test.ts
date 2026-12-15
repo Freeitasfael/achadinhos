@@ -134,3 +134,41 @@ describe("marcas de bebida", () => {
       expect(isAlcohol(t), t).toBe(false);
   });
 });
+
+describe("correções da revisão (05f42c6)", () => {
+  const card = (extra: string) => parseDealCard("B0ABCDEF40", "Fone Bluetooth", `40% off ${extra} R$ 60,00 De: R$ 100,00 Fone Bluetooth`);
+  it("Prime só com a frase da oferta", () => {
+    expect(card("Entrega GRÁTIS para membros Prime").prime).toBe(false);
+    expect(card("prime").prime).toBe(false); // só o selo
+    expect(card("Prime Video incluso").prime).toBe(false);
+    expect(card("Oferta Prime Day").prime).toBe(false);
+    expect(card("Oferta Exclusiva Prime").prime).toBe(true);
+    expect(card("Exclusivo Prime").prime).toBe(true);
+    expect(card("Oferta Prime").prime).toBe(true);
+  });
+  it("\"Economize até 10% com Programe e Poupe\" não deixa o card vago", () => {
+    const d = card("Economize até 10% com Programe e Poupe");
+    expect(d).toMatchObject({ price: 60, listPrice: 100, pctOff: 40 });
+    expect(parseDealCard("B0ABCDEF41", "Kit", "Até 40% de desconto R$ 60,00 De: R$ 100,00 Kit").price).toBeUndefined();
+    expect(parseDealCard("B0ABCDEF42", "Kit", "Até 40% off R$ 60,00 De: R$ 100,00 Kit").price).toBeUndefined();
+  });
+  it("acessórios e chuveiros não são bebida", () => {
+    for (const t of ["Ducha Corona 220V 5,5 L/min", "Chuveiro Corona Extra 5500W", "Porta Long Neck Térmico",
+      "Camiseta Black Label", "Balde de gelo para cerveja", "Copo gin tônica"])
+      expect(isAlcohol(t), t).toBe(false);
+    expect(isAlcohol("Long Neck 355ml 6 unidades")).toBe(true);
+  });
+  it("aviso Prime com o preço do assinante quando o card é mais barato que a página", () => {
+    const post = "🎧 Fone\n\n💰 R$ 100,00\n\n👉 https://x/r/fone-a1";
+    const out = addPrimeToPost(post, " minhatag-20 ", 60, 100);
+    expect(out).toContain("⭐ *Assinante Amazon Prime paga R$ 60,00*");
+    expect(out).toContain("Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=minhatag-20\n");
+    expect(out).not.toContain("Preço exclusivo");
+    expect(addPrimeToPost(out, "minhatag-20", 60, 100)).toBe(out); // não repete
+  });
+  it("aviso Prime normal quando a página já mostra o mesmo preço (ou menor), ou sem preço do card", () => {
+    const post = "🎧 Fone\n\n👉 https://x/r/fone-a1";
+    for (const [card, page] of [[60, 60], [60, 59], [60, 61], [null, 60]] as const)
+      expect(addPrimeToPost(post, "minhatag-20", card, page)).toContain("⭐ *Preço exclusivo para assinantes Amazon Prime*");
+  });
+});

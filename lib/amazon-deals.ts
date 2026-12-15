@@ -1,4 +1,5 @@
 import { insertBeforeLink } from "./product-coupon";
+import { brl } from "./text";
 
 /**
  * "Ofertas do dia" da Amazon lidas no PC (worker/ml-buscas.ts): escolha dos produtos e horário das leituras.
@@ -27,8 +28,13 @@ const toNum = (m: RegExpMatchArray | null) =>
 // preço cheio só com "De:" (ou "Preço anterior/normal"); "12x de R$ 8,32" não é preço cheio
 const LIST = new RegExp(`(?:\\bDe:|Preço (?:anterior|normal):?)\\s*${BRL.source}`, "i");
 const LIST_ALL = new RegExp(LIST.source, "gi");
-/** "Até 40% off" (desconto de alguns itens só) e "R$ 19,90 - R$ 89,90" (faixa de preço): o card não diz o preço real */
-const VAGUE = new RegExp(`\\bAté\\s*\\d{1,2}\\s*%|${BRL.source}\\s*[-–]\\s*${BRL.source}`, "i");
+/**
+ * "Até 40% off" (desconto de alguns itens só) e "R$ 19,90 - R$ 89,90" (faixa de preço): o card não diz o preço real.
+ * "Economize até 10% com Programe e Poupe" não é desconto vago: só conta "Até X%" seguido de "off" ou "de desconto".
+ */
+const VAGUE = new RegExp(`\\bAté\\s*\\d{1,2}\\s*%\\s*(?:off|de desconto)\\b|${BRL.source}\\s*[-–]\\s*${BRL.source}`, "i");
+
+const PRIME_DEAL = /\b(?:Exclusiv[oa]|Oferta)\s+Prime\b(?!\s*(?:Video|Day|Reading|Gaming))/i;
 
 /**
  * Lê o texto de um card das ofertas: "35% off", "Oferta Exclusiva Prime", "R$ 99,90", "De: R$ 149,90".
@@ -36,9 +42,10 @@ const VAGUE = new RegExp(`\\bAté\\s*\\d{1,2}\\s*%|${BRL.source}\\s*[-–]\\s*${
  */
 export function parseDealCard(asin: string, title: string, text: string): AmazonDeal {
   const t = text.replace(/\s+/g, " ");
-  // Prime: "Exclusiva Prime", "Exclusivo Prime", "Oferta Prime"... (procura fora do título: "Capa Kindle Prime" não conta)
+  // Prime: só a frase "Oferta Exclusiva Prime", "Exclusivo Prime" ou "Oferta Prime" (procura fora do título).
+  // "Entrega GRÁTIS para membros Prime", o selo "prime" e "Prime Video" NÃO são preço exclusivo Prime.
   const tt = title.trim().replace(/\s+/g, " ");
-  const prime = /\bPrime\b/i.test(tt ? t.split(tt).join(" ") : t);
+  const prime = PRIME_DEAL.test(tt ? t.split(tt).join(" ") : t);
   if (VAGUE.test(t)) return { asin, title: title.trim(), prime };
   const list = toNum(t.match(LIST));
   // preço atual: o 1º "R$" que não é o "De: R$"
@@ -48,11 +55,21 @@ export function parseDealCard(asin: string, title: string, text: string): Amazon
   return { asin, title: title.trim(), price, listPrice: list && price && list > price ? list : undefined, pctOff, prime };
 }
 
-const ALCOOL = /\b(whisky|whiskey|u[ií]sque|vodka|vinhos?|espumantes?|champagne|cervejas?|chopp?|gin|licor(es)?|cacha[cç]a|rum|tequila|conhaque|baileys|aperitivo|saqu[eê]|sake|drinks? prontos?|long ?necks?|heineken|budweiser|brahma|skol|stella artois|amstel|spaten|smirnoff|absolut|c[iî]roc|johnnie walker|jack daniel['’]?s|chivas|ballantine['’]?s|jameson|glenlivet|old parr|buchanan['’]?s|red label|black label|j[aä]germeister|aperol|campari|bacardi|tanqueray|beefeater|gordon['’]?s|ype?i[oó]ca)(?![\wÀ-ú])/i;
-// "Corona" e "Bombay" também são chuveiro, cadeira, capa...: só contam com cara de bebida (ml, litro, garrafa, lata)
+// acessório (1ª palavra do título): "Balde de gelo para cerveja", "Copo gin tônica", "Camiseta Black Label" não são bebida
+const ACESSORIO = /^(baldes?|copos?|porta|camisetas?|camisas?|abridor(es)?|canecas?|bon[eé]s?)\b/i;
+const ALCOOL = /\b(whisky|whiskey|u[ií]sque|vodka|vinhos?|espumantes?|champagne|cervejas?|chopp?|gin|licor(es)?|cacha[cç]a|rum|tequila|conhaque|baileys|aperitivo|saqu[eê]|sake|drinks? prontos?|heineken|budweiser|brahma|skol|stella artois|amstel|spaten|smirnoff|absolut|c[iî]roc|johnnie walker|jack daniel['’]?s|chivas|ballantine['’]?s|jameson|glenlivet|old parr|buchanan['’]?s|red label|black label|j[aä]germeister|aperol|campari|bacardi|tanqueray|beefeater|gordon['’]?s|ype?i[oó]ca)(?![\wÀ-ú])/i;
+// "Corona" e "Bombay" também são chuveiro, cadeira, capa...: só contam com cara de bebida (ml, litro, garrafa, lata).
+// "5,5 L/min" é vazão de chuveiro, não litro de bebida; "Extra" sozinho não conta ("Chuveiro Corona Extra").
 const ALCOOL_CTX = /\b(corona|bombay)\b/i;
-const BEBIDA = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litros?)\b|\b(garrafas?|latas?|long ?necks?|cervejas?|extra|sapphire|gin|pack com)\b/i;
-export const isAlcohol = (title: string) => ALCOOL.test(title) || (ALCOOL_CTX.test(title) && BEBIDA.test(title));
+const BEBIDA = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litros?)\b(?!\/)|\b(garrafas?|latas?|long ?necks?|cervejas?|sapphire|gin|pack com)\b/i;
+// "Long Neck" sozinho também é porta-garrafa: só conta com cerveja ou ml
+const LONG_NECK = /\blong ?necks?\b/i;
+const LONG_NECK_BEBIDA = /\bcervejas?\b|\b\d+\s*ml\b/i;
+export const isAlcohol = (title: string) => {
+  const t = title.trim();
+  if (ACESSORIO.test(t)) return false;
+  return ALCOOL.test(t) || (ALCOOL_CTX.test(t) && BEBIDA.test(t)) || (LONG_NECK.test(t) && LONG_NECK_BEBIDA.test(t));
+};
 
 /** % de desconto calculado pelo preço cheio (o card pode arredondar ou exagerar) */
 export const realPct = (d: AmazonDeal) => (d.price && d.listPrice ? Math.round((1 - d.price / d.listPrice) * 100) : 0);
@@ -74,16 +91,23 @@ export function pickDeals(deals: AmazonDeal[], recent: Set<string>, max = DEALS_
     .slice(0, max);
 }
 
-/** Linhas do aviso de oferta Prime no post (tag = AMAZON_TAG do Rafael) */
-export const primeLines = (tag: string) => [
-  "⭐ *Preço exclusivo para assinantes Amazon Prime*",
-  `Ainda não é Prime? Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=${encodeURIComponent(tag)}`,
-];
+/**
+ * Linhas do aviso de oferta Prime no post (tag = AMAZON_TAG do Rafael).
+ * dealPrice = preço do card (Prime); pagePrice = preço lido na página (sem conta Prime, é o do post).
+ * Se o do card for mais de 2% menor, o aviso diz quanto o assinante paga; senão, o aviso genérico.
+ */
+export function primeLines(tag: string, dealPrice?: number | null, pagePrice?: number | null): string[] {
+  const cheaper = !!dealPrice && !!pagePrice && dealPrice < pagePrice * 0.98;
+  return [
+    cheaper ? `⭐ *Assinante Amazon Prime paga ${brl(dealPrice!)}*` : "⭐ *Preço exclusivo para assinantes Amazon Prime*",
+    `Ainda não é Prime? Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=${encodeURIComponent(tag.trim())}`,
+  ];
+}
 
 /** Põe o aviso Prime no post já pronto (antes da linha do link 👉); não repete se já tiver */
-export function addPrimeToPost(post: string, tag: string): string {
-  if (post.includes("assinantes Amazon Prime")) return post;
-  return insertBeforeLink(post, primeLines(tag));
+export function addPrimeToPost(post: string, tag: string, dealPrice?: number | null, pagePrice?: number | null): string {
+  if (/assinantes Amazon Prime|Assinante Amazon Prime/.test(post)) return post;
+  return insertBeforeLink(post, primeLines(tag, dealPrice, pagePrice));
 }
 
 /** Janela atual ("2026-12-15@9") se agora for 9h, 14h ou 19h em São Paulo; senão null */

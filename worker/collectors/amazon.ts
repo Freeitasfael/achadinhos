@@ -8,7 +8,7 @@ import { dealsFromCards, type AmazonDeal, type DealCard } from "../../lib/amazon
  * Sem API (a PA-API só libera depois de vendas), então é 1 produto por vez, devagar.
  */
 
-export const amazonEnabled = () => !!process.env.AMAZON_TAG;
+export const amazonEnabled = () => !!process.env.AMAZON_TAG?.trim();
 
 const ASIN_RE = /(?:\/dp\/|\/gp\/product\/|\/gp\/aw\/d\/|\/exec\/obidos\/ASIN\/|\/o\/ASIN\/)([A-Z0-9]{10})(?:[/?#]|$)/i;
 
@@ -36,7 +36,8 @@ export async function resolveAsin(input: string): Promise<string> {
   return asin;
 }
 
-export function amazonAffiliateUrl(asin: string, tag = process.env.AMAZON_TAG!): string {
+export function amazonAffiliateUrl(asin: string, tag = process.env.AMAZON_TAG ?? ""): string {
+  tag = tag.trim();
   return `https://www.amazon.com.br/dp/${asin}?tag=${encodeURIComponent(tag)}`;
 }
 

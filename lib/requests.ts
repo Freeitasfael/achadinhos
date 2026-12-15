@@ -82,7 +82,7 @@ export async function onGroupText(groupId: string, jid: string, name: string | n
   const { data: recent } = await db.from("searches").select("id, marketplace").eq("query", query).gte("created_at", since)
     .in("status", ["pending", "running", "done"]).order("created_at", { ascending: false });
   const ids: string[] = [];
-  for (const mk of ["shopee", "mercadolivre", ...(process.env.AMAZON_TAG ? ["amazon" as const] : [])]) {
+  for (const mk of ["shopee", "mercadolivre", ...(process.env.AMAZON_TAG?.trim() ? ["amazon" as const] : [])]) {
     const hit = recent?.find((r) => r.marketplace === mk);
     if (hit) { ids.push(hit.id); continue; }
     const { data } = await db.from("searches").insert({ query, marketplace: mk }).select("id").single();
