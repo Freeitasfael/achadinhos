@@ -1,5 +1,6 @@
 import { chromium, type BrowserContext } from "playwright";
 import type { RawOffer } from "../../lib/db";
+import { dealsFromCards, type AmazonDeal, type DealCard } from "../../lib/amazon-deals";
 
 /**
  * Amazon em modo "colar link": você cola o link no painel (/amazon), o worker lê a página do produto,
@@ -53,15 +54,15 @@ let amazonLock: Promise<unknown> = Promise.resolve();
 const MAX_MS = 3 * 60_000;
 
 /** 1 navegador da Amazon por vez (o servidor tem pouca memória) e no máximo 3 min: depois fecha à força */
-async function withAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
+async function withAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>, keepCss = false): Promise<T> {
   const prev = amazonLock;
   let release!: () => void;
   amazonLock = new Promise<void>((r) => (release = r));
   await prev.catch(() => {});
-  try { return await openAmazon(fn); } finally { release(); }
+  try { return await openAmazon(fn, keepCss); } finally { release(); }
 }
 
-async function openAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
+async function openAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>, keepCss: boolean): Promise<T> {
   // servidor gratuito tem pouca memória: sem /dev/shm, sem GPU
   const browser = await chromium.launch({ headless: true, args: ["--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--disable-gpu"] });
   const kill = setTimeout(() => { browser.close().catch(() => {}); }, MAX_MS);
@@ -71,7 +72,8 @@ async function openAmazon<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T
     // o empacotador do servidor põe __name(...) nas funções; dentro da página ela não existe
     await ctx.addInitScript("window.__name = (f) => f");
     // só o texto da página: imagem, vídeo, fonte e estilo não são baixados (a página fica bem mais leve)
-    await ctx.route("**/*", (route) => (["image", "media", "font", "stylesheet"].includes(route.request().resourceType()) ? route.abort() : route.continue()));
+    const skip = keepCss ? ["image", "media", "font"] : ["image", "media", "font", "stylesheet"];
+    await ctx.route("**/*", (route) => (skip.includes(route.request().resourceType()) ? route.abort() : route.continue()));
     return await fn(ctx);
   } finally { clearTimeout(kill); await browser.close().catch(() => {}); }
 }
@@ -83,6 +85,35 @@ export async function collectAmazon(input: string, niche?: string): Promise<RawO
 }
 
 const pause = (min: number, max: number) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+
+/**
+ * "Ofertas do dia" (amazon.com.br/deals): 1 página, rolada algumas vezes com pausas. Roda no PC, 3 vezes por dia.
+ * Só lê a lista (não abre produto): o Render abre cada escolhido depois, 1 a cada 2 min.
+ * onRaw: só para teste (recebe o texto bruto dos cards).
+ */
+export async function amazonDeals(onRaw?: (cards: DealCard[]) => void): Promise<AmazonDeal[]> {
+  if (!amazonEnabled()) throw new Error("AMAZON_TAG não configurada");
+  return withAmazon(async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto("https://www.amazon.com.br/deals", { waitUntil: "domcontentloaded", timeout: 45000 });
+    await pause(5000, 7000);
+    for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 2500); await pause(1500, 2500); }
+    const r = await page.evaluate(() => {
+      const captcha = !!document.querySelector("form[action*='validateCaptcha']") || /digite os caracteres que você vê/i.test(document.body.innerText);
+      const cards = [...document.querySelectorAll("a[href*='/dp/']")].map((a) => {
+        const card = a.closest("[data-testid], div[class*='card'], li") as HTMLElement | null;
+        const href = (a as HTMLAnchorElement).href;
+        // título: texto do link ou "alt" da foto (cada produto tem vários links; dealsFromCards junta)
+        const title = (a.textContent || "").trim() || a.querySelector("img")?.getAttribute("alt") || "";
+        return { href, title, text: card?.innerText || a.textContent || "" };
+      });
+      return { captcha, cards };
+    });
+    if (r.captcha) throw new AmazonBlockedError("a Amazon pediu captcha nas ofertas do dia");
+    onRaw?.(r.cards);
+    return dealsFromCards(r.cards);
+  }, true);
+}
 
 /**
  * Busca na Amazon (tela Buscar produtos e pedidos do grupo). A lista não mostra o vendedor,

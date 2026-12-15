@@ -6,7 +6,8 @@ import { applyKeysToEnv } from "../lib/keys";
 import fs from "node:fs";
 import { CaptchaError, mlAffiliateLinks, mlEnabled } from "./collectors/mercadolivre";
 import { db } from "../lib/db";
-import { amazonEnabled } from "./collectors/amazon";
+import { AmazonBlockedError, amazonDeals, amazonEnabled, parseAsin } from "./collectors/amazon";
+import { dealsWindow, pickDeals } from "../lib/amazon-deals";
 import { log } from "./collect";
 import { processSearches } from "./search";
 import { radarCopyMl } from "./radar";
@@ -27,6 +28,58 @@ async function amazonSearches() {
   });
 }
 
+const DEALS_LAST = "./logs/amazon-ofertas.txt"; // última janela lida (ex.: 2026-12-15@9)
+const DAY = 24 * 3600_000;
+
+/** ASINs já mandados nos últimos 7 dias (links pendentes/processados e ofertas na fila ou enviadas) */
+async function recentAsins(asins: string[]): Promise<Set<string>> {
+  const since = new Date(Date.now() - 7 * DAY).toISOString();
+  const [links, prods] = await Promise.all([
+    db.from("manual_links").select("url").gte("created_at", since),
+    db.from("products").select("external_id, offers(status, created_at)").eq("marketplace", "amazon").in("external_id", asins),
+  ]);
+  if (links.error || prods.error) throw new Error(`banco: ${(links.error ?? prods.error)!.message}`);
+  const out = new Set<string>();
+  for (const l of links.data ?? []) { const a = parseAsin(String(l.url) + "/"); if (a) out.add(a); }
+  for (const p of prods.data ?? []) {
+    const offers = (p.offers ?? []) as { status: string; created_at: string }[];
+    if (offers.some((o) => ["queued", "sent"].includes(o.status) && o.created_at >= since)) out.add(p.external_id as string);
+  }
+  return out;
+}
+
+/**
+ * Ofertas do dia da Amazon: 3 leituras por dia (9h, 14h e 19h de São Paulo), 1 por janela,
+ * no máximo 8 produtos novos por leitura (ritmo aprovado pelo Rafael). O Render processa 1 a cada 2 min.
+ */
+async function amazonDailyDeals() {
+  if (!amazonEnabled()) return;
+  const win = dealsWindow();
+  if (!win) return;
+  const last = fs.existsSync(DEALS_LAST) ? fs.readFileSync(DEALS_LAST, "utf8").trim() : "";
+  if (last === win) return;
+  const until = fs.existsSync(AMAZON_PAUSE) ? Number(fs.readFileSync(AMAZON_PAUSE, "utf8")) : 0;
+  if (Date.now() < until) return;
+  // marca antes de ler: se falhar, não tenta de novo nesta janela
+  fs.mkdirSync("./logs", { recursive: true });
+  fs.writeFileSync(DEALS_LAST, win);
+  try {
+    const deals = await amazonDeals();
+    const picks = pickDeals(deals, await recentAsins(deals.map((d) => d.asin)));
+    if (picks.length) {
+      const { error } = await db.from("manual_links").insert(picks.map((d) => ({ url: `https://www.amazon.com.br/dp/${d.asin}`, source: "auto" })));
+      if (error) throw new Error(`banco: ${error.message}`);
+    }
+    log(`ofertas do dia Amazon (${win}): ${deals.length} lidas, ${picks.length} mandadas para o Render`
+      + (picks.length ? ` — ${picks.map((d) => `${d.pctOff}% ${d.title.slice(0, 40)}`).join("; ")}` : ""));
+  } catch (e) {
+    if (e instanceof AmazonBlockedError) {
+      log("ofertas do dia Amazon: captcha, Amazon pausada por 3 h", e.message);
+      fs.writeFileSync(AMAZON_PAUSE, String(Date.now() + 3 * 3600_000));
+    } else log(`erro nas ofertas do dia da Amazon (${win}); próxima tentativa só na próxima janela`, e);
+  }
+}
+
 /** Conversor de link: até 10 links do ML de uma vez no gerador de links (sem pendência, não abre o ML) */
 async function convertMlLinks(): Promise<number> {
   const { data } = await db.from("link_conversions").select("id, target").eq("store", "mercadolivre").eq("status", "pending")
@@ -45,6 +98,7 @@ async function convertMlLinks(): Promise<number> {
 async function main() {
   await applyKeysToEnv().catch(() => {}); // etiqueta do ML e ID da Amazon salvos no painel
   await amazonSearches().catch((e) => log("erro nas buscas da Amazon", e));
+  await amazonDailyDeals().catch((e) => log("erro nas ofertas do dia da Amazon", e));
   if (!mlEnabled()) return;
   const until = fs.existsSync(PAUSE_FILE) ? Number(fs.readFileSync(PAUSE_FILE, "utf8")) : 0;
   if (Date.now() < until) return;
