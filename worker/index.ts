@@ -51,8 +51,9 @@ async function collect() {
 
 /** Links da Amazon colados no painel: 1 por vez, a cada 2 min */
 async function processManualLinks() {
+  // os colados no painel passam na frente dos automáticos (ofertas do dia)
   const { data: item } = await db.from("manual_links").select("*")
-    .eq("status", "pending").order("created_at").limit(1).maybeSingle();
+    .eq("status", "pending").order("source", { ascending: false }).order("created_at").limit(1).maybeSingle();
   if (!item) return;
   const done = (fields: Record<string, unknown>) =>
     db.from("manual_links").update({ ...fields, processed_at: new Date().toISOString() }).eq("id", item.id);
@@ -64,9 +65,12 @@ async function processManualLinks() {
     const r = await ingest(o, cfg.minScore);
     if (!r) throw new Error("falha ao salvar no banco");
     await enqueue([r]);
-    // oferta da Amazon escolhida a dedo: vai para o topo da fila (pedido de 12/12/2026)
-    const { data: top } = await db.from("queue_items").select("pin").not("pin", "is", null).order("pin").limit(1);
-    await db.from("queue_items").update({ pin: (top?.[0]?.pin ?? 0) - 1 }).eq("offer_id", r.offer.id);
+    // oferta da Amazon escolhida a dedo: vai para o topo da fila (pedido de 12/12/2026);
+    // as automáticas (ofertas do dia, source 'auto') entram na fila normal
+    if ((item.source ?? "painel") === "painel") {
+      const { data: top } = await db.from("queue_items").select("pin").not("pin", "is", null).order("pin").limit(1);
+      await db.from("queue_items").update({ pin: (top?.[0]?.pin ?? 0) - 1 }).eq("offer_id", r.offer.id);
+    }
     await done({ status: "done", offer_id: r.offer.id, error: null });
     log(`amazon: ${o.title} → ${r.status} (${r.trust.score})`);
   } catch (e) {
