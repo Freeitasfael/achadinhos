@@ -141,7 +141,10 @@ describe("correções da revisão (05f42c6)", () => {
     expect(card("Entrega GRÁTIS para membros Prime").prime).toBe(false);
     expect(card("prime").prime).toBe(false); // só o selo
     expect(card("Prime Video incluso").prime).toBe(false);
-    expect(card("Oferta Prime Day").prime).toBe(false);
+    expect(card("Oferta Prime Day").prime).toBe(true); // Prime Day: só vale para assinante (pedido do Rafael)
+    expect(card("Oferta Prime Video").prime).toBe(false);
+    expect(card("Exclusivo Prime Reading").prime).toBe(false);
+    expect(card("Oferta Prime Gaming").prime).toBe(false);
     expect(card("Oferta Exclusiva Prime").prime).toBe(true);
     expect(card("Exclusivo Prime").prime).toBe(true);
     expect(card("Oferta Prime").prime).toBe(true);

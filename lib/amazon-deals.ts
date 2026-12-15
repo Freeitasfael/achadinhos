@@ -34,7 +34,7 @@ const LIST_ALL = new RegExp(LIST.source, "gi");
  */
 const VAGUE = new RegExp(`\\bAté\\s*\\d{1,2}\\s*%\\s*(?:off|de desconto)\\b|${BRL.source}\\s*[-–]\\s*${BRL.source}`, "i");
 
-const PRIME_DEAL = /\b(?:Exclusiv[oa]|Oferta)\s+Prime\b(?!\s*(?:Video|Day|Reading|Gaming))/i;
+const PRIME_DEAL = /\b(?:Exclusiv[oa]|Oferta)\s+Prime\b(?!\s*(?:Video|Reading|Gaming))/i;
 
 /**
  * Lê o texto de um card das ofertas: "35% off", "Oferta Exclusiva Prime", "R$ 99,90", "De: R$ 149,90".
@@ -43,7 +43,8 @@ const PRIME_DEAL = /\b(?:Exclusiv[oa]|Oferta)\s+Prime\b(?!\s*(?:Video|Day|Readin
 export function parseDealCard(asin: string, title: string, text: string): AmazonDeal {
   const t = text.replace(/\s+/g, " ");
   // Prime: só a frase "Oferta Exclusiva Prime", "Exclusivo Prime" ou "Oferta Prime" (procura fora do título).
-  // "Entrega GRÁTIS para membros Prime", o selo "prime" e "Prime Video" NÃO são preço exclusivo Prime.
+  // "Oferta Prime Day" conta (só vale para assinante). "Entrega GRÁTIS para membros Prime", o selo "prime",
+  // "Prime Video", "Prime Reading" e "Prime Gaming" NÃO são preço exclusivo Prime.
   const tt = title.trim().replace(/\s+/g, " ");
   const prime = PRIME_DEAL.test(tt ? t.split(tt).join(" ") : t);
   if (VAGUE.test(t)) return { asin, title: title.trim(), prime };
