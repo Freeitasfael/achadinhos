@@ -5,7 +5,7 @@ import { db, type RawOffer } from "./db";
 import { scoreOffer, type TrustResult } from "./trust";
 import { buildPost } from "./copy";
 import { repostBlockReason } from "./repost";
-import { fold } from "./text";
+import { fold, redact } from "./text";
 
 /** Fluxo comum a todos os marketplaces: salvar → antigolpe → link curto → texto → filas */
 
@@ -106,10 +106,20 @@ export async function enqueue(items: Ingested[], decorate?: (text: string, it: I
     const raw = { ...it.raw, title: cleanSeasonalTitle(it.raw.title) };
     const link = await shortLink(it.offer.id, raw.affiliateUrl!, raw.title);
     const built = await buildPost(raw, link);
-    const text = decorate ? decorate(built, it) : built;
+    // aviso obrigatório (Prime) que falhou: a oferta fica "rejected" com o motivo (não fica "approved" sem fila)
+    const reject = async (why: string) => {
+      const msg = redact(why).slice(0, 200);
+      await db.from("offers").update({ status: "rejected", trust_reasons: [...it.trust.reasons, `aviso obrigatório falhou: ${msg}`] })
+        .eq("id", it.offer.id);
+      throw new Error(`aviso obrigatório falhou: ${msg}`);
+    };
+    let text = built;
+    if (decorate) {
+      try { text = decorate(built, it); } catch (e) { await reject((e as Error).message || String(e)); }
+    }
     const { error } = await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer.id);
     // texto com aviso obrigatório (Prime) que não foi gravado: não põe na fila
-    if (error && decorate) throw new Error(`banco: ${error.message}`);
+    if (error && decorate) await reject(`banco: ${error.message}`);
     const targets = (queues || []).filter((q) => !q.niche || q.niche === it.raw.category);
     for (const q of targets) await db.from("queue_items").insert({ queue_id: q.id, offer_id: it.offer.id });
   }
