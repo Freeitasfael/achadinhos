@@ -67,12 +67,13 @@ async function processManualLinks() {
     o.category ??= nicheFor(o.title, cfg.nicheKeywords);
     const r = await ingest(o, cfg.minScore);
     if (!r) throw new Error("falha ao salvar no banco");
-    await enqueue([r]);
-    // oferta Prime (lida nas ofertas do dia): o post avisa e traz o teste grátis do Prime com a etiqueta do Rafael
-    if (item.prime && r.status === "approved") {
-      const { data: of } = await db.from("offers").select("post_text").eq("id", r.offer.id).single();
-      if (of?.post_text) await db.from("offers").update({ post_text: addPrimeToPost(of.post_text, process.env.AMAZON_TAG!) }).eq("id", r.offer.id);
-    }
+    // oferta Prime (lida nas ofertas do dia): o post avisa e traz o teste grátis do Prime com a etiqueta do Rafael.
+    // O aviso entra no texto antes de a oferta ir para a fila. Se o preço do card (de assinante) for menor que o
+    // da página (lida sem conta Prime), o aviso diz quanto o assinante paga. O antigolpe e o histórico usam só
+    // o preço da página.
+    await enqueue([r], item.prime
+      ? (text) => addPrimeToPost(text, process.env.AMAZON_TAG ?? "", item.deal_price == null ? null : Number(item.deal_price), o.price)
+      : undefined);
     // oferta da Amazon escolhida a dedo: vai para o topo da fila (pedido de 12/12/2026);
     // as automáticas (ofertas do dia, source 'auto') entram na fila normal
     if ((item.source ?? "painel") === "painel") {

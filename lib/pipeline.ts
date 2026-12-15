@@ -93,16 +93,23 @@ export async function shortLink(offerId: string | null, target: string, title = 
   return base ? `${base.replace(/\/$/, "")}/r/${code}` : target;
 }
 
-/** Gera texto e coloca nas filas do nicho (fila sem nicho recebe tudo) */
-export async function enqueue(items: Ingested[]) {
+/**
+ * Gera texto e coloca nas filas do nicho (fila sem nicho recebe tudo).
+ * decorate: ajusta o texto (ex.: aviso de oferta Prime) ANTES de a oferta entrar na fila,
+ * para o envio nunca pegar o post sem ele.
+ */
+export async function enqueue(items: Ingested[], decorate?: (text: string, it: Ingested) => string) {
   const { data: queues } = await db.from("queues").select("*").eq("active", true);
   for (const it of items) {
     if (it.status !== "approved" || !it.raw.affiliateUrl) continue;
     // título sem datas fora de época ("Presente Dia dos Pais" em dezembro)
     const raw = { ...it.raw, title: cleanSeasonalTitle(it.raw.title) };
     const link = await shortLink(it.offer.id, raw.affiliateUrl!, raw.title);
-    const text = await buildPost(raw, link);
-    await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer.id);
+    const built = await buildPost(raw, link);
+    const text = decorate ? decorate(built, it) : built;
+    const { error } = await db.from("offers").update({ post_text: text, status: "queued" }).eq("id", it.offer.id);
+    // texto com aviso obrigatório (Prime) que não foi gravado: não põe na fila
+    if (error && decorate) throw new Error(`banco: ${error.message}`);
     const targets = (queues || []).filter((q) => !q.niche || q.niche === it.raw.category);
     for (const q of targets) await db.from("queue_items").insert({ queue_id: q.id, offer_id: it.offer.id });
   }

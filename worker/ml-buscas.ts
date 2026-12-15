@@ -83,7 +83,7 @@ async function amazonDailyDeals() {
     const deals = await amazonDeals();
     const picks = pickDeals(deals, await recentAsins(deals.map((d) => d.asin)));
     if (picks.length) {
-      const { error } = await db.from("manual_links").insert(picks.map((d) => ({ url: `https://www.amazon.com.br/dp/${d.asin}`, source: "auto", prime: d.prime })));
+      const { error } = await db.from("manual_links").insert(picks.map((d) => ({ url: `https://www.amazon.com.br/dp/${d.asin}`, source: "auto", prime: d.prime, deal_price: d.price ?? null, deal_list_price: d.listPrice ?? null })));
       if (error) throw new Error(`banco: ${error.message}`);
     }
     log(`ofertas do dia Amazon (${win}): ${deals.length} lidas, ${picks.length} mandadas para o Render`
