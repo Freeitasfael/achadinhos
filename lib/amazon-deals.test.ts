@@ -217,3 +217,28 @@ describe("correções da revisão (3c59a61/5d24d29): preço do assinante", () =>
     expect(primeLines("t", { ...base, createdAt: "2026-12-14T15:00:00Z" })[0]).toBe(generic);
   });
 });
+
+describe("correções da revisão (3c59a61/5d24d29): card que junta mais de um produto", () => {
+  const dp = (asin: string) => `https://www.amazon.com.br/x/dp/${asin}?ref=dlx_deals`;
+  it("links de dois produtos diferentes no mesmo card: recusa", () => {
+    const text = "40% off\nOferta\nR$ 60,00\nDe: R$ 100,00\nFone Bluetooth X\n35% off\nR$ 130,00\nDe: R$ 200,00\nCaixa de Som Y";
+    const deals = dealsFromCards([
+      { href: dp("B0AAAAAAA1"), title: "Fone Bluetooth X", text, asins: ["B0AAAAAAA1", "B0BBBBBBB2"] },
+      { href: dp("B0BBBBBBB2"), title: "Caixa de Som Y", text, asins: ["B0AAAAAAA1", "B0BBBBBBB2"] },
+    ]);
+    expect(deals).toEqual([]);
+  });
+  it("dois preços principais no texto (sem saber os links): recusa", () => {
+    const text = "40% off\nOferta\nR$ 60,00\nDe: R$ 100,00\nFone Bluetooth X\n35% off\nR$ 130,00\nDe: R$ 200,00\nCaixa de Som Y";
+    const d = parseDealCard("B0AAAAAAA1", "Fone Bluetooth X", text);
+    expect(d.price).toBeUndefined();
+    expect(pickDeals([d], new Set())).toEqual([]);
+  });
+  it("vários links do mesmo produto, parcela, \"Economize\" e preço partido em linhas continuam valendo", () => {
+    const text = "45% off\nOferta\nR$99\n,\n90\nR$ 99,90\n12x de R$ 8,32\nEconomize R$ 5,00 com cupom\nDe: R$ 189,90\nR$189,90\nMochila Z";
+    const deals = dealsFromCards([
+      { href: dp("B0CCCCCCC3"), title: "Mochila Z", text, asins: ["B0CCCCCCC3", "b0ccccccc3"] },
+    ]);
+    expect(deals).toEqual([{ asin: "B0CCCCCCC3", title: "Mochila Z", price: 99.9, listPrice: 189.9, pctOff: 45, prime: false }]);
+  });
+});

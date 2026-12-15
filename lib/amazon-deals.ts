@@ -34,6 +34,10 @@ const LIST_ALL = new RegExp(LIST.source, "gi");
  */
 const VAGUE = new RegExp(`\\bAté\\s*\\d{1,2}\\s*%\\s*(?:off|de desconto)\\b|${BRL.source}\\s*[-–]\\s*${BRL.source}`, "i");
 
+const BRL_ALL = new RegExp(BRL.source, "g");
+// preços que não são o do produto: parcela, economia, cupom, frete
+const NOT_MAIN = new RegExp(`(?:\\d+\\s*x\\s*(?:de\\s*)?|(?:economize|cupom(?: de)?|frete(?: de)?|desconto de)\\s*)${BRL.source}`, "gi");
+
 const PRIME_DEAL = /\b(?:Exclusiv[oa]|Oferta)\s+Prime\b(?!\s*(?:Video|Reading|Gaming))/i;
 
 /**
@@ -41,7 +45,8 @@ const PRIME_DEAL = /\b(?:Exclusiv[oa]|Oferta)\s+Prime\b(?!\s*(?:Video|Reading|Ga
  * Card vago ("Até X% off" ou faixa de preço) volta sem preço e sem % (fica de fora).
  */
 export function parseDealCard(asin: string, title: string, text: string): AmazonDeal {
-  const t = text.replace(/\s+/g, " ");
+  // "R$242\n,\n99" (preço partido em linhas na página) vira "R$242,99"
+  const t = text.replace(/\s+/g, " ").replace(/(R\$\s*\d[\d.]*) , (\d{2})\b/g, "$1,$2");
   // Prime: só a frase "Oferta Exclusiva Prime", "Exclusivo Prime" ou "Oferta Prime" (procura fora do título).
   // "Oferta Prime Day" conta (só vale para assinante). "Entrega GRÁTIS para membros Prime", o selo "prime",
   // "Prime Video", "Prime Reading" e "Prime Gaming" NÃO são preço exclusivo Prime.
@@ -49,6 +54,10 @@ export function parseDealCard(asin: string, title: string, text: string): Amazon
   const prime = PRIME_DEAL.test(tt ? t.split(tt).join(" ") : t);
   if (VAGUE.test(t)) return { asin, title: title.trim(), prime };
   const list = toNum(t.match(LIST));
+  // card que junta mais de um produto: dois preços principais diferentes (fora do "De:", das parcelas
+  // "12x de R$" e do "Economize/cupom R$"). Não escolhe um: o card fica de fora.
+  const mains = new Set([...t.replace(LIST_ALL, " ").replace(NOT_MAIN, " ").matchAll(BRL_ALL)].map((m) => toNum(m)).filter((v) => v !== list));
+  if (mains.size > 1) return { asin, title: title.trim(), prime };
   // preço atual: o 1º "R$" que não é o "De: R$"
   const price = toNum(t.replace(LIST_ALL, " ").match(BRL));
   let pctOff = Number(t.match(/(\d{1,2})\s*%\s*(?:off|de desconto)/i)?.[1]) || undefined;
@@ -155,7 +164,8 @@ export function dealsWindow(now = new Date()): string | null {
   return DEALS_HOURS.includes(h) ? `${p.year}-${p.month}-${p.day}@${h}` : null;
 }
 
-export interface DealCard { href: string; title: string; text: string }
+/** asins: ASINs de todos os links /dp/ dentro do card (para achar card que junta mais de um produto) */
+export interface DealCard { href: string; title: string; text: string; asins?: string[] }
 const ASIN_IN_URL = /\/dp\/([A-Z0-9]{10})(?:[/?#]|$)/i;
 const JUNK_TITLE = /^(Ver avalia|Mais \d|\(\d)/i;
 
@@ -173,6 +183,8 @@ export function dealsFromCards(cards: DealCard[]): AmazonDeal[] {
   for (const [asin, list] of by) {
     const main = list.find((c) => /R\$/.test(c.text));
     if (!main) continue; // card ainda não carregado (sem preço)
+    // card com links de mais de um produto: não dá para saber de qual é o preço; fica de fora
+    if (new Set((main.asins ?? []).map((a) => a.toUpperCase())).size > 1) continue;
     const titles = list.map((c) => c.title.trim()).filter((t) => t && !JUNK_TITLE.test(t));
     const lines = main.text.split("\n").map((l) => l.trim()).filter((l) => l && !/R\$|%|^De:|^Oferta|^Exclusiv[oa] Prime|^,$|^\d+$/i.test(l));
     const title = [...titles, ...lines].sort((a, b) => b.length - a.length)[0] ?? "";

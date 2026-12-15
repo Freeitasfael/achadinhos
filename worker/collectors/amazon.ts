@@ -106,7 +106,10 @@ export async function amazonDeals(onRaw?: (cards: DealCard[]) => void): Promise<
         const href = (a as HTMLAnchorElement).href;
         // título: texto do link ou "alt" da foto (cada produto tem vários links; dealsFromCards junta)
         const title = (a.textContent || "").trim() || a.querySelector("img")?.getAttribute("alt") || "";
-        return { href, title, text: card?.innerText || a.textContent || "" };
+        // ASINs de todos os links do card: se forem de produtos diferentes, o card junta mais de um e é recusado
+        const asins = card ? [...card.querySelectorAll("a[href*='/dp/']")]
+          .map((x) => (x as HTMLAnchorElement).href.match(/\/dp\/([A-Z0-9]{10})/i)?.[1] || "").filter(Boolean) : [];
+        return { href, title, text: card?.innerText || a.textContent || "", asins };
       });
       return { captcha, cards };
     });
