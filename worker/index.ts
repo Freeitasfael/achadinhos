@@ -70,9 +70,13 @@ async function processManualLinks() {
     // oferta Prime (lida nas ofertas do dia): o post avisa e traz o teste grátis do Prime com a etiqueta do Rafael.
     // O aviso entra no texto antes de a oferta ir para a fila. Se o preço do card (de assinante) for menor que o
     // da página (lida sem conta Prime), o aviso diz quanto o assinante paga. O antigolpe e o histórico usam só
-    // o preço da página.
+    // o preço da página. O preço do card só aparece se bater com a página e o card for recente (primeMemberPrice).
+    const num = (v: unknown) => (v == null ? null : Number(v));
     await enqueue([r], item.prime
-      ? (text) => addPrimeToPost(text, process.env.AMAZON_TAG ?? "", item.deal_price == null ? null : Number(item.deal_price), o.price)
+      ? (text) => addPrimeToPost(text, process.env.AMAZON_TAG ?? "", {
+        dealPrice: num(item.deal_price), dealListPrice: num(item.deal_list_price),
+        pagePrice: o.price, pageListPrice: o.listPrice, createdAt: item.created_at,
+      })
       : undefined);
     // oferta da Amazon escolhida a dedo: vai para o topo da fila (pedido de 12/12/2026);
     // as automáticas (ofertas do dia, source 'auto') entram na fila normal

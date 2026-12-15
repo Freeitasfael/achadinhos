@@ -104,23 +104,47 @@ export function pickDeals(deals: AmazonDeal[], recent: Set<string>, max = DEALS_
     .slice(0, max);
 }
 
+/** Dados para o aviso Prime: o preço do card (lido no PC) e o da página (lido no Render, sem conta Prime) */
+export interface PrimePrices {
+  dealPrice?: number | null; // preço do card (de assinante)
+  dealListPrice?: number | null; // preço cheio ("De:") do card
+  pagePrice?: number | null; // preço da página (é o do post)
+  pageListPrice?: number | null; // preço cheio da página
+  createdAt?: string | Date | null; // quando o card foi lido (created_at do manual_links)
+  now?: Date;
+}
+/** O preço do card só vale se o card for de poucas horas atrás (a oferta muda rápido) */
+export const PRIME_CARD_MAX_HOURS = 6;
+
 /**
- * Linhas do aviso de oferta Prime no post (tag = AMAZON_TAG do Rafael).
- * dealPrice = preço do card (Prime); pagePrice = preço lido na página (sem conta Prime, é o do post).
- * Se o do card for mais de 2% menor, o aviso diz quanto o assinante paga; senão, o aviso genérico.
+ * Preço de assinante que pode ir no post, ou null (aviso genérico). Só mostra o preço do card quando:
+ * é mais de 2% menor que o da página; é pelo menos metade do da página (senão é leitura errada);
+ * o preço cheio do card e o da página (se os dois existirem) diferem no máximo 5% (senão o card é de outro
+ * produto ou outra versão); e o card foi lido há no máximo 6 horas.
  */
-export function primeLines(tag: string, dealPrice?: number | null, pagePrice?: number | null): string[] {
-  const cheaper = !!dealPrice && !!pagePrice && dealPrice < pagePrice * 0.98;
+export function primeMemberPrice(p: PrimePrices = {}): number | null {
+  const { dealPrice, dealListPrice, pagePrice, pageListPrice } = p;
+  if (!dealPrice || !pagePrice || !p.createdAt) return null;
+  if (dealPrice >= pagePrice * 0.98 || dealPrice < pagePrice * 0.5) return null;
+  if (dealListPrice && pageListPrice && Math.abs(dealListPrice - pageListPrice) > pageListPrice * 0.05) return null;
+  const age = (p.now ?? new Date()).getTime() - new Date(p.createdAt).getTime();
+  if (!Number.isFinite(age) || age < 0 || age > PRIME_CARD_MAX_HOURS * 3600_000) return null;
+  return dealPrice;
+}
+
+/** Linhas do aviso de oferta Prime no post (tag = AMAZON_TAG do Rafael) */
+export function primeLines(tag: string, prices?: PrimePrices): string[] {
+  const member = primeMemberPrice(prices);
   return [
-    cheaper ? `⭐ *Assinante Amazon Prime paga ${brl(dealPrice!)}*` : "⭐ *Preço exclusivo para assinantes Amazon Prime*",
+    member ? `⭐ *Assinante Amazon Prime paga ${brl(member)}*` : "⭐ *Preço exclusivo para assinantes Amazon Prime*",
     `Ainda não é Prime? Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=${encodeURIComponent(tag.trim())}`,
   ];
 }
 
 /** Põe o aviso Prime no post já pronto (antes da linha do link 👉); não repete se já tiver */
-export function addPrimeToPost(post: string, tag: string, dealPrice?: number | null, pagePrice?: number | null): string {
+export function addPrimeToPost(post: string, tag: string, prices?: PrimePrices): string {
   if (/assinantes Amazon Prime|Assinante Amazon Prime/.test(post)) return post;
-  return insertBeforeLink(post, primeLines(tag, dealPrice, pagePrice));
+  return insertBeforeLink(post, primeLines(tag, prices));
 }
 
 /** Janela atual ("2026-12-15@9") se agora for 9h, 14h ou 19h em São Paulo; senão null */

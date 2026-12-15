@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPrimeToPost, dealsFromCards, dealsWindow, isAlcohol, parseDealCard, pickDeals, primeLines } from "./amazon-deals";
+import { addPrimeToPost, primeMemberPrice, dealsFromCards, dealsWindow, isAlcohol, parseDealCard, pickDeals, primeLines } from "./amazon-deals";
 
 describe("parseDealCard", () => {
   it("lê % off, preço e preço cheio", () => {
@@ -163,16 +163,17 @@ describe("correções da revisão (05f42c6)", () => {
   });
   it("aviso Prime com o preço do assinante quando o card é mais barato que a página", () => {
     const post = "🎧 Fone\n\n💰 R$ 100,00\n\n👉 https://x/r/fone-a1";
-    const out = addPrimeToPost(post, " minhatag-20 ", 60, 100);
+    const ok = { dealPrice: 60, pagePrice: 100, createdAt: new Date(Date.now() - 3600_000) };
+    const out = addPrimeToPost(post, " minhatag-20 ", ok);
     expect(out).toContain("⭐ *Assinante Amazon Prime paga R$ 60,00*");
     expect(out).toContain("Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=minhatag-20\n");
     expect(out).not.toContain("Preço exclusivo");
-    expect(addPrimeToPost(out, "minhatag-20", 60, 100)).toBe(out); // não repete
+    expect(addPrimeToPost(out, "minhatag-20", ok)).toBe(out); // não repete
   });
   it("aviso Prime normal quando a página já mostra o mesmo preço (ou menor), ou sem preço do card", () => {
     const post = "🎧 Fone\n\n👉 https://x/r/fone-a1";
     for (const [card, page] of [[60, 60], [60, 59], [60, 61], [null, 60]] as const)
-      expect(addPrimeToPost(post, "minhatag-20", card, page)).toContain("⭐ *Preço exclusivo para assinantes Amazon Prime*");
+      expect(addPrimeToPost(post, "minhatag-20", { dealPrice: card, pagePrice: page, createdAt: new Date() })).toContain("⭐ *Preço exclusivo para assinantes Amazon Prime*");
   });
 });
 
@@ -189,5 +190,30 @@ describe("correções da revisão (3c59a61/5d24d29): bebida com título de acess
       "Balde de gelo para cerveja", "Camiseta Black Label", "Camiseta Heineken", "Chuveiro Corona Extra 5500W",
       "Ducha Corona 220V 5,5 L/min", "Porta Long Neck Térmico", "Porta Lata Térmico", "Mochila Colorado", "Cadeira Petra"])
       expect(isAlcohol(t), t).toBe(false);
+  });
+});
+
+describe("correções da revisão (3c59a61/5d24d29): preço do assinante", () => {
+  const now = new Date("2026-12-15T15:00:00Z");
+  const base = { dealPrice: 60, dealListPrice: 100, pagePrice: 80, pageListPrice: 100, createdAt: "2026-12-15T12:00:00Z", now };
+  const generic = "⭐ *Preço exclusivo para assinantes Amazon Prime*";
+  it("caso bom: mostra o preço do card", () => {
+    expect(primeMemberPrice(base)).toBe(60);
+    expect(primeLines("t", base)[0]).toMatch(/^⭐ \*Assinante Amazon Prime paga R\$\s60,00\*$/);
+    // sem preço cheio no card ou na página: confere só o resto
+    expect(primeMemberPrice({ ...base, dealListPrice: null })).toBe(60);
+  });
+  it("card absurdo (R$ 5 contra R$ 100 na página): aviso genérico", () => {
+    expect(primeMemberPrice({ ...base, dealPrice: 5, pagePrice: 100 })).toBeNull();
+    expect(primeLines("t", { ...base, dealPrice: 5, pagePrice: 100 })[0]).toBe(generic);
+  });
+  it("preço cheio do card muito diferente do da página: aviso genérico", () => {
+    expect(primeMemberPrice({ ...base, dealListPrice: 150 })).toBeNull();
+    expect(primeMemberPrice({ ...base, dealListPrice: 104 })).toBe(60); // 4%: ainda vale
+  });
+  it("link antigo (mais de 6 horas) ou sem data: aviso genérico", () => {
+    expect(primeMemberPrice({ ...base, createdAt: "2026-12-15T08:59:00Z" })).toBeNull();
+    expect(primeMemberPrice({ ...base, createdAt: null })).toBeNull();
+    expect(primeLines("t", { ...base, createdAt: "2026-12-14T15:00:00Z" })[0]).toBe(generic);
   });
 });
