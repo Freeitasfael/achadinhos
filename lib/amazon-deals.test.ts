@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dealsFromCards, dealsWindow, isAlcohol, parseDealCard, pickDeals } from "./amazon-deals";
+import { addPrimeToPost, dealsFromCards, dealsWindow, isAlcohol, parseDealCard, pickDeals, primeLines } from "./amazon-deals";
 
 describe("parseDealCard", () => {
   it("lê % off, preço e preço cheio", () => {
@@ -16,19 +16,20 @@ describe("parseDealCard", () => {
 });
 
 describe("pickDeals", () => {
-  const d = (asin: string, pctOff: number, price: number, title = "Produto", prime = false) => ({ asin, title, price, pctOff, prime });
+  const d = (asin: string, pctOff: number, price: number, title = "Produto", prime = false) =>
+    ({ asin, title, price, listPrice: Math.round(price / (1 - pctOff / 100) * 100) / 100, pctOff, prime });
   it("filtra e ordena por % off, no máximo 8", () => {
     const list = [
       d("A000000001", 40, 100),
       d("A000000002", 29, 100), // pouco desconto
       d("A000000003", 50, 20), // barato demais
-      d("A000000004", 60, 100, "Produto", true), // Prime exclusivo
+      d("A000000004", 60, 100, "Produto", true), // Prime: agora entra (o post avisa)
       d("A000000005", 70, 100, "Whisky Johnnie Walker 1L"), // bebida
       d("A000000006", 45, 100), // repetido recente
       d("A000000007", 55, 30),
       d("A000000001", 40, 100), // duplicado na página
     ];
-    expect(pickDeals(list, new Set(["A000000006"])).map((x) => x.asin)).toEqual(["A000000007", "A000000001"]);
+    expect(pickDeals(list, new Set(["A000000006"])).map((x) => x.asin)).toEqual(["A000000004", "A000000007", "A000000001"]);
     const many = Array.from({ length: 12 }, (_, i) => d(`B00000000${i % 10}`.slice(0, 9) + String.fromCharCode(65 + i), 30 + i, 50));
     expect(pickDeals(many, new Set())).toHaveLength(8);
   });
@@ -66,5 +67,70 @@ describe("dealsFromCards", () => {
       { asin: "B0FLZPJYYR", title: "Oster Moedor de Café Elétrico Inox", price: 116.89, listPrice: 259.9, pctOff: 55, prime: false },
     ]);
     expect(pickDeals(deals, new Set()).map((d) => d.asin)).toEqual(["B0FLZPJYYR"]); // whisky fica de fora
+  });
+});
+
+describe("cards vagos e preço cheio", () => {
+  it("recusa \"Até X% off\" com faixa de preço", () => {
+    const d = parseDealCard("B0ABCDEF20", "Kit Panelas", "Até 40% off Oferta R$ 19,90 - R$ 89,90 Kit Panelas");
+    expect(d.price).toBeUndefined();
+    expect(d.pctOff).toBeUndefined();
+    expect(pickDeals([d], new Set())).toEqual([]);
+  });
+  it("recusa faixa de preço mesmo sem \"Até\"", () => {
+    const d = parseDealCard("B0ABCDEF21", "Camisetas", "35% off R$ 39,90 – R$ 79,90 De: R$ 99,90");
+    expect(pickDeals([{ ...d, title: "Camisetas" }], new Set())).toEqual([]);
+  });
+  it("não confunde \"12x de R$\" com preço cheio", () => {
+    const d = parseDealCard("B0ABCDEF22", "Mochila", "45% off R$ 99,90 12x de R$ 8,32 De: R$ 189,90");
+    expect(d).toMatchObject({ price: 99.9, listPrice: 189.9, pctOff: 45 });
+    expect(pickDeals([d], new Set()).map((x) => x.asin)).toEqual(["B0ABCDEF22"]);
+  });
+  it("card sem \"De:\" fica de fora (sem preço cheio não dá para conferir o desconto)", () => {
+    const d = parseDealCard("B0ABCDEF23", "Liquidificador", "50% off R$ 99,90 12x de R$ 8,32");
+    expect(d.listPrice).toBeUndefined();
+    expect(pickDeals([d], new Set())).toEqual([]);
+  });
+  it("% do card alto mas o cálculo pelo preço cheio dá menos de 30%", () => {
+    const d = parseDealCard("B0ABCDEF24", "Cafeteira", "40% off R$ 89,90 De: R$ 119,90"); // na conta: 25%
+    expect(pickDeals([d], new Set())).toEqual([]);
+  });
+});
+
+describe("Prime", () => {
+  it("reconhece Exclusiva, Exclusivo e Oferta Prime", () => {
+    expect(parseDealCard("B0ABCDEF30", "Fone", "40% off Oferta Exclusiva Prime R$ 60,00 De: R$ 100,00 Fone").prime).toBe(true);
+    expect(parseDealCard("B0ABCDEF31", "Fone", "40% off Exclusivo Prime R$ 60,00 De: R$ 100,00 Fone").prime).toBe(true);
+    expect(parseDealCard("B0ABCDEF32", "Fone", "40% off Oferta Prime R$ 60,00 De: R$ 100,00 Fone").prime).toBe(true);
+    expect(parseDealCard("B0ABCDEF33", "Fone", "40% off Oferta R$ 60,00 De: R$ 100,00 Fone").prime).toBe(false);
+  });
+  it("\"Prime\" só no nome do produto não conta", () => {
+    const t = "Capa para Kindle Prime Reading";
+    expect(parseDealCard("B0ABCDEF34", t, `40% off Oferta R$ 60,00 De: R$ 100,00 ${t}`).prime).toBe(false);
+  });
+  it("põe o aviso antes do link do produto, com a etiqueta recebida", () => {
+    const post = "🎧 Fone bom\nFone X\n\nDe ~R$ 100,00~ por *R$ 60,00* (-40%)\n🛒 Amazon\n\n👉 https://x/r/fone-a1";
+    const out = addPrimeToPost(post, "minhatag-20");
+    expect(out).toBe("🎧 Fone bom\nFone X\n\nDe ~R$ 100,00~ por *R$ 60,00* (-40%)\n🛒 Amazon\n"
+      + "⭐ *Preço exclusivo para assinantes Amazon Prime*\n"
+      + "Ainda não é Prime? Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=minhatag-20\n\n👉 https://x/r/fone-a1");
+    expect(addPrimeToPost(out, "minhatag-20")).toBe(out); // não repete
+    expect(primeLines("a b")[1]).toContain("tag=a%20b");
+  });
+});
+
+describe("marcas de bebida", () => {
+  it("barra marcas e termos comuns", () => {
+    for (const t of ["Cerveja Heineken Long Neck 330ml", "Kit Budweiser 6 latas", "Vodka Smirnoff 998ml", "Absolut 1L",
+      "Cîroc Vodka", "Jack Daniel's Tennessee 1L", "Jack Daniel’s Honey", "Chivas Regal 12 anos", "Ballantine's Finest",
+      "Jägermeister 700ml", "Aperol 750ml", "Campari 900ml", "Bacardi Carta Blanca", "Tanqueray London Dry",
+      "Gordon's London Dry", "Licor 43 700ml", "Ypióca Ouro", "Drink pronto Skol Beats", "Espumante Chandon",
+      "Chopp Brahma 5L", "Red Label 1L", "Old Parr 12 anos", "Buchanan's Deluxe", "Spaten 350ml", "Amstel lata",
+      "Stella Artois 330ml", "Cerveja Corona Extra 330ml", "Corona long neck 6 unidades", "Bombay Sapphire 750ml"])
+      expect(isAlcohol(t), t).toBe(true);
+  });
+  it("Corona e Bombay sem cara de bebida passam", () => {
+    for (const t of ["Cadeira Corona Dobrável", "Chuveiro Corona Smart 5500W", "Capa Bombay para Notebook 15\"", "Almofada Bombay Azul"])
+      expect(isAlcohol(t), t).toBe(false);
   });
 });

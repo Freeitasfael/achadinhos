@@ -58,6 +58,11 @@ export function couponLines(text: string, couponPrice: number | undefined | null
 /** Põe as linhas do cupom num post já pronto (antes da linha do link 👉); não repete se já tiver */
 export function addCouponToPost(post: string, lines: string[]): string {
   if (post.includes("🎟️")) return post;
+  return insertBeforeLink(post, lines);
+}
+
+/** Põe linhas num post já pronto, antes da linha do link 👉 (e da linha em branco que vem antes dela) */
+export function insertBeforeLink(post: string, lines: string[]): string {
   const parts = post.split("\n");
   const i = parts.findIndex((l) => l.startsWith("👉"));
   if (i < 0) return [...parts, ...lines].join("\n");

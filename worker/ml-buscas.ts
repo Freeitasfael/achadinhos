@@ -31,19 +31,35 @@ async function amazonSearches() {
 const DEALS_LAST = "./logs/amazon-ofertas.txt"; // última janela lida (ex.: 2026-12-15@9)
 const DAY = 24 * 3600_000;
 
-/** ASINs já mandados nos últimos 7 dias (links pendentes/processados e ofertas na fila ou enviadas) */
+/** Links colados/automáticos desde `since`, de 1000 em 1000 (o Supabase devolve no máximo 1000 por vez) */
+async function linksSince(since: string): Promise<string[]> {
+  const out: string[] = [];
+  for (let from = 0; from < 20_000; from += 1000) {
+    const { data, error } = await db.from("manual_links").select("url").gte("created_at", since)
+      .order("created_at").range(from, from + 999);
+    if (error) throw new Error(`banco: ${error.message}`);
+    out.push(...(data ?? []).map((l) => String(l.url)));
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
+}
+
+/**
+ * ASINs que não devem voltar (7 dias): links pendentes/processados, ofertas na fila ou enviadas
+ * e ofertas recusadas pelo antigolpe (rejected/blocked), para não gastar leitura com o mesmo produto ruim.
+ */
 async function recentAsins(asins: string[]): Promise<Set<string>> {
   const since = new Date(Date.now() - 7 * DAY).toISOString();
   const [links, prods] = await Promise.all([
-    db.from("manual_links").select("url").gte("created_at", since),
+    linksSince(since),
     db.from("products").select("external_id, offers(status, created_at)").eq("marketplace", "amazon").in("external_id", asins),
   ]);
-  if (links.error || prods.error) throw new Error(`banco: ${(links.error ?? prods.error)!.message}`);
+  if (prods.error) throw new Error(`banco: ${prods.error.message}`);
   const out = new Set<string>();
-  for (const l of links.data ?? []) { const a = parseAsin(String(l.url) + "/"); if (a) out.add(a); }
+  for (const url of links) { const a = parseAsin(url + "/"); if (a) out.add(a); }
   for (const p of prods.data ?? []) {
     const offers = (p.offers ?? []) as { status: string; created_at: string }[];
-    if (offers.some((o) => ["queued", "sent"].includes(o.status) && o.created_at >= since)) out.add(p.external_id as string);
+    if (offers.some((o) => ["queued", "sent", "rejected", "blocked"].includes(o.status) && o.created_at >= since)) out.add(p.external_id as string);
   }
   return out;
 }
@@ -67,11 +83,11 @@ async function amazonDailyDeals() {
     const deals = await amazonDeals();
     const picks = pickDeals(deals, await recentAsins(deals.map((d) => d.asin)));
     if (picks.length) {
-      const { error } = await db.from("manual_links").insert(picks.map((d) => ({ url: `https://www.amazon.com.br/dp/${d.asin}`, source: "auto" })));
+      const { error } = await db.from("manual_links").insert(picks.map((d) => ({ url: `https://www.amazon.com.br/dp/${d.asin}`, source: "auto", prime: d.prime })));
       if (error) throw new Error(`banco: ${error.message}`);
     }
     log(`ofertas do dia Amazon (${win}): ${deals.length} lidas, ${picks.length} mandadas para o Render`
-      + (picks.length ? ` — ${picks.map((d) => `${d.pctOff}% ${d.title.slice(0, 40)}`).join("; ")}` : ""));
+      + (picks.length ? ` — ${picks.map((d) => `${d.pctOff}%${d.prime ? " Prime" : ""} ${d.title.slice(0, 40)}`).join("; ")}` : ""));
   } catch (e) {
     if (e instanceof AmazonBlockedError) {
       log("ofertas do dia Amazon: captcha, Amazon pausada por 3 h", e.message);

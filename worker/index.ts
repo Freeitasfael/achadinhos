@@ -12,6 +12,7 @@ import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/camp
 import { shopeeCampaigns, shopeeEnabled } from "./collectors/shopee";
 import { prepareMlSession } from "./collectors/mercadolivre";
 import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/amazon";
+import { addPrimeToPost } from "../lib/amazon-deals";
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
 import { processSearches } from "./search";
 import { MIX_WINDOW, pickNext, SIMILAR_GAP } from "../lib/mix";
@@ -51,7 +52,9 @@ async function collect() {
 
 /** Links da Amazon colados no painel: 1 por vez, a cada 2 min */
 async function processManualLinks() {
-  // os colados no painel passam na frente dos automáticos (ofertas do dia)
+  // os colados no painel passam na frente dos automáticos (ofertas do dia).
+  // ATENÇÃO: isso depende da ordem alfabética ('painel' > 'auto' em ordem decrescente);
+  // se criar outra origem (source), confira se a ordem continua certa.
   const { data: item } = await db.from("manual_links").select("*")
     .eq("status", "pending").order("source", { ascending: false }).order("created_at").limit(1).maybeSingle();
   if (!item) return;
@@ -65,6 +68,11 @@ async function processManualLinks() {
     const r = await ingest(o, cfg.minScore);
     if (!r) throw new Error("falha ao salvar no banco");
     await enqueue([r]);
+    // oferta Prime (lida nas ofertas do dia): o post avisa e traz o teste grátis do Prime com a etiqueta do Rafael
+    if (item.prime && r.status === "approved") {
+      const { data: of } = await db.from("offers").select("post_text").eq("id", r.offer.id).single();
+      if (of?.post_text) await db.from("offers").update({ post_text: addPrimeToPost(of.post_text, process.env.AMAZON_TAG!) }).eq("id", r.offer.id);
+    }
     // oferta da Amazon escolhida a dedo: vai para o topo da fila (pedido de 12/12/2026);
     // as automáticas (ofertas do dia, source 'auto') entram na fila normal
     if ((item.source ?? "painel") === "painel") {

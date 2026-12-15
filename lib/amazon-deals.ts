@@ -1,3 +1,5 @@
+import { insertBeforeLink } from "./product-coupon";
+
 /**
  * "Ofertas do dia" da Amazon lidas no PC (worker/ml-buscas.ts): escolha dos produtos e horário das leituras.
  * Ritmo aprovado pelo Rafael: 3 leituras por dia, no máximo 8 produtos novos por leitura.
@@ -22,33 +24,66 @@ const BRL = /R\$\s*(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{1,2}))?/;
 const toNum = (m: RegExpMatchArray | null) =>
   m ? Number(m[1].replace(/\./g, "")) + (m[2] ? Number(m[2].padEnd(2, "0")) / 100 : 0) : undefined;
 
-/** Lê o texto de um card das ofertas: "35% off", "Oferta Exclusiva Prime", "R$ 99,90", "De: R$ 149,90" */
+// preço cheio só com "De:" (ou "Preço anterior/normal"); "12x de R$ 8,32" não é preço cheio
+const LIST = new RegExp(`(?:\\bDe:|Preço (?:anterior|normal):?)\\s*${BRL.source}`, "i");
+const LIST_ALL = new RegExp(LIST.source, "gi");
+/** "Até 40% off" (desconto de alguns itens só) e "R$ 19,90 - R$ 89,90" (faixa de preço): o card não diz o preço real */
+const VAGUE = new RegExp(`\\bAté\\s*\\d{1,2}\\s*%|${BRL.source}\\s*[-–]\\s*${BRL.source}`, "i");
+
+/**
+ * Lê o texto de um card das ofertas: "35% off", "Oferta Exclusiva Prime", "R$ 99,90", "De: R$ 149,90".
+ * Card vago ("Até X% off" ou faixa de preço) volta sem preço e sem % (fica de fora).
+ */
 export function parseDealCard(asin: string, title: string, text: string): AmazonDeal {
   const t = text.replace(/\s+/g, " ");
-  const list = toNum(t.match(new RegExp(`(?:De|Preço anterior|Preço normal)\\s*:?\\s*${BRL.source}`, "i")));
+  // Prime: "Exclusiva Prime", "Exclusivo Prime", "Oferta Prime"... (procura fora do título: "Capa Kindle Prime" não conta)
+  const tt = title.trim().replace(/\s+/g, " ");
+  const prime = /\bPrime\b/i.test(tt ? t.split(tt).join(" ") : t);
+  if (VAGUE.test(t)) return { asin, title: title.trim(), prime };
+  const list = toNum(t.match(LIST));
   // preço atual: o 1º "R$" que não é o "De: R$"
-  const noList = t.replace(new RegExp(`(?:De|Preço anterior|Preço normal)\\s*:?\\s*${BRL.source}`, "gi"), " ");
-  const price = toNum(noList.match(BRL));
+  const price = toNum(t.replace(LIST_ALL, " ").match(BRL));
   let pctOff = Number(t.match(/(\d{1,2})\s*%\s*(?:off|de desconto)/i)?.[1]) || undefined;
   if (!pctOff && price && list && list > price) pctOff = Math.round((1 - price / list) * 100);
-  return { asin, title: title.trim(), price, listPrice: list && price && list > price ? list : undefined, pctOff, prime: /Exclusiva\s+Prime/i.test(t) };
+  return { asin, title: title.trim(), price, listPrice: list && price && list > price ? list : undefined, pctOff, prime };
 }
 
-const ALCOOL = /\b(whisky|whiskey|u[ií]sque|vodka|vinhos?|espumantes?|champagne|cervejas?|chopp?|gin|licor(es)?|cacha[cç]a|rum|tequila|conhaque|baileys|aperitivo|saqu[eê]|sake)(?![\wÀ-ú])/i;
-export const isAlcohol = (title: string) => ALCOOL.test(title);
+const ALCOOL = /\b(whisky|whiskey|u[ií]sque|vodka|vinhos?|espumantes?|champagne|cervejas?|chopp?|gin|licor(es)?|cacha[cç]a|rum|tequila|conhaque|baileys|aperitivo|saqu[eê]|sake|drinks? prontos?|long ?necks?|heineken|budweiser|brahma|skol|stella artois|amstel|spaten|smirnoff|absolut|c[iî]roc|johnnie walker|jack daniel['’]?s|chivas|ballantine['’]?s|jameson|glenlivet|old parr|buchanan['’]?s|red label|black label|j[aä]germeister|aperol|campari|bacardi|tanqueray|beefeater|gordon['’]?s|ype?i[oó]ca)(?![\wÀ-ú])/i;
+// "Corona" e "Bombay" também são chuveiro, cadeira, capa...: só contam com cara de bebida (ml, litro, garrafa, lata)
+const ALCOOL_CTX = /\b(corona|bombay)\b/i;
+const BEBIDA = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litros?)\b|\b(garrafas?|latas?|long ?necks?|cervejas?|extra|sapphire|gin|pack com)\b/i;
+export const isAlcohol = (title: string) => ALCOOL.test(title) || (ALCOOL_CTX.test(title) && BEBIDA.test(title));
 
-/** Escolhe até 8: ≥ 30% off, ≥ R$ 25, sem Prime exclusivo, sem bebida alcoólica, sem repetidos recentes */
+/** % de desconto calculado pelo preço cheio (o card pode arredondar ou exagerar) */
+export const realPct = (d: AmazonDeal) => (d.price && d.listPrice ? Math.round((1 - d.price / d.listPrice) * 100) : 0);
+
+/**
+ * Escolhe até 8: ≥ 30% off no card E no cálculo pelo preço cheio, ≥ R$ 25, sem bebida alcoólica, sem repetidos
+ * recentes. Oferta Prime entra (o post avisa: addPrimeToPost).
+ */
 export function pickDeals(deals: AmazonDeal[], recent: Set<string>, max = DEALS_MAX): AmazonDeal[] {
   const seen = new Set<string>();
   return deals
     .filter((d) => {
       if (!/^[A-Z0-9]{10}$/.test(d.asin) || seen.has(d.asin)) return false;
       seen.add(d.asin);
-      return !recent.has(d.asin) && !d.prime && !!d.title && !isAlcohol(d.title)
-        && (d.pctOff ?? 0) >= DEALS_MIN_PCT && (d.price ?? 0) >= DEALS_MIN_PRICE;
+      return !recent.has(d.asin) && !!d.title && !isAlcohol(d.title) && !!d.listPrice
+        && (d.pctOff ?? 0) >= DEALS_MIN_PCT && realPct(d) >= DEALS_MIN_PCT && (d.price ?? 0) >= DEALS_MIN_PRICE;
     })
     .sort((a, b) => (b.pctOff ?? 0) - (a.pctOff ?? 0))
     .slice(0, max);
+}
+
+/** Linhas do aviso de oferta Prime no post (tag = AMAZON_TAG do Rafael) */
+export const primeLines = (tag: string) => [
+  "⭐ *Preço exclusivo para assinantes Amazon Prime*",
+  `Ainda não é Prime? Teste 30 dias grátis 👉 https://www.amazon.com.br/prime?tag=${encodeURIComponent(tag)}`,
+];
+
+/** Põe o aviso Prime no post já pronto (antes da linha do link 👉); não repete se já tiver */
+export function addPrimeToPost(post: string, tag: string): string {
+  if (post.includes("assinantes Amazon Prime")) return post;
+  return insertBeforeLink(post, primeLines(tag));
 }
 
 /** Janela atual ("2026-12-15@9") se agora for 9h, 14h ou 19h em São Paulo; senão null */
@@ -78,7 +113,7 @@ export function dealsFromCards(cards: DealCard[]): AmazonDeal[] {
     const main = list.find((c) => /R\$/.test(c.text));
     if (!main) continue; // card ainda não carregado (sem preço)
     const titles = list.map((c) => c.title.trim()).filter((t) => t && !JUNK_TITLE.test(t));
-    const lines = main.text.split("\n").map((l) => l.trim()).filter((l) => l && !/R\$|%|^De:|^Oferta|^,$|^\d+$/i.test(l));
+    const lines = main.text.split("\n").map((l) => l.trim()).filter((l) => l && !/R\$|%|^De:|^Oferta|^Exclusiv[oa] Prime|^,$|^\d+$/i.test(l));
     const title = [...titles, ...lines].sort((a, b) => b.length - a.length)[0] ?? "";
     out.push(parseDealCard(asin, title.replace(/\s+/g, " ").replace(/…$/, "").slice(0, 200), main.text));
   }
