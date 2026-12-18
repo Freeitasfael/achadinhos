@@ -19,8 +19,6 @@ export const aiImagesEnabled = () => process.env.AI_IMAGES === "on" && imageRead
 
 /** Teto padrão de fotos com IA por dia (horário de São Paulo) */
 export const AI_DAILY_MAX_DEFAULT = 30;
-/** Quanto o envio espera a foto ficar pronta; passou disso, vai com a foto da loja */
-export const AI_WAIT_MS = 75_000;
 
 /** Teto do dia (Configurações → Integrações, AI_IMAGES_DAILY_MAX); em branco ou inválido = padrão; 0 = nenhuma */
 export function dailyMax(raw = process.env.AI_IMAGES_DAILY_MAX): number {

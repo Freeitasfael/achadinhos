@@ -17,7 +17,7 @@ import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collec
 import { processSearches } from "./search";
 import { pickNext, SIMILAR_GAP, themedWindow, type MixItem } from "../lib/mix";
 import { dayTheme, inTheme } from "../lib/day-theme";
-import { AI_WAIT_MS, aiImagesEnabled, aiImagesToday, aiPhotoReason, dailyMax, makePostImage, type PhotoCtx } from "../lib/aiimage";
+import { aiImagesEnabled, aiImagesToday, aiPhotoReason, dailyMax, makePostImage, type PhotoCtx } from "../lib/aiimage";
 import { isPeak } from "../lib/peak";
 import { linkForGroup } from "../lib/track";
 import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
@@ -174,23 +174,29 @@ async function dispatch() {
       }
     }
 
-    // foto com IA só do produto que vai sair, e só se o post rende mais (pico, tema, forte, achado), dentro do teto do dia.
-    // Feita antes da reserva da vez: se demorar ou falhar, vai a foto da loja; a reserva abaixo continua evitando envio duplo.
-    const aiPhoto = await aiPhotoForSend(item.offers, {
-      peak: isPeak(spHour(now)), theme: isTheme(mixItem(item)), strong, achado: !!achadoChoice,
-    }).catch((e) => { log("foto IA", redact((e as Error).message)); return null; });
-
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
     // Evita envio duplo quando duas cópias do robô rodam juntas (troca de versão no Render).
     const wait = q.min_interval_sec + Math.random() * (q.max_interval_sec - q.min_interval_sec);
+    const nextAt = new Date(Date.now() + wait * 1000).toISOString();
     const { data: claimed } = await db.from("queues")
-      .update({ last_sent_at: now.toISOString(), next_send_at: new Date(Date.now() + wait * 1000).toISOString() })
+      .update({ last_sent_at: now.toISOString(), next_send_at: nextAt })
       .eq("id", q.id).eq("next_send_at", q.next_send_at).select("id");
     if (!claimed?.length) continue; // outra cópia já pegou esta vez
 
     const offer = item.offers; const product = offer.products;
-    const photo = aiPhoto || offer.ai_image_url || product.image_url; // foto da IA se ficou pronta; senão a da loja
     const isAchado = !!achadoChoice && await claimAchado(now); // só 1 por dia, mesmo com 2 cópias do robô
+    // foto com IA só do produto que vai sair, e só se o post rende mais (pico, tema, forte, achado confirmado), dentro do teto.
+    // Feita DEPOIS de reservar a vez: a outra cópia do robô não pega esta vez, e a próxima já ficou para daqui a 3+ min.
+    // Espera a geração terminar (a própria IA corta em 150 s): toda foto paga é usada. Falhou: foto da loja.
+    const photoStart = Date.now();
+    const aiPhoto = await aiPhotoForSend(offer, {
+      peak: isPeak(spHour(now)), theme: isTheme(mixItem(item)), strong, achado: isAchado,
+    }).catch((e) => { log("foto IA", redact((e as Error).message)); return null; });
+    // a foto atrasou este post: o próximo também anda o mesmo tempo (o intervalo mínimo entre posts não encolhe)
+    const photoMs = Date.now() - photoStart;
+    if (photoMs > 5000) await db.from("queues").update({ next_send_at: new Date(Date.parse(nextAt) + photoMs).toISOString() })
+      .eq("id", q.id).eq("next_send_at", nextAt);
+    const photo = aiPhoto || offer.ai_image_url || product.image_url; // foto da IA se ficou pronta; senão a da loja
     const header = isAchado ? achadoHeader(await lowestSeen(product.id, Number(offer.price))) : "";
     if (isAchado) log(`achado do dia: ${product.title.slice(0, 60)}`);
     let ok = 0, failed = 0;
@@ -275,7 +281,7 @@ async function topQueueIds(): Promise<string[]> {
 /**
  * Foto com IA na hora do envio (economia, 18/12/2026). Antes, 3 fotos a cada 2 min para a janela da fila: metade
  * nunca saía. Agora: só o produto escolhido, só onde rende (lib/aiimage.ts aiPhotoReason), até o teto do dia.
- * Espera no máximo AI_WAIT_MS; se passar, envia com a foto da loja e a foto que chegar depois fica guardada na oferta.
+ * Chamada depois da reserva da vez: espera a geração inteira (lib/ai.ts corta em 150 s), para não pagar foto que não sai.
  */
 const aiJobs = new Map<string, Promise<string | null>>();
 type PhotoOffer = { id: string; ai_image_url: string | null; ai_image_status: string | null;
@@ -302,10 +308,8 @@ async function aiPhotoForSend(o: PhotoOffer, ctx: PhotoCtx): Promise<string | nu
       .finally(() => aiJobs.delete(o.id));
     aiJobs.set(o.id, job);
   }
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), AI_WAIT_MS); });
-  const url = await Promise.race([job, late]).finally(() => clearTimeout(timer));
-  if (!url) log("foto IA não ficou pronta a tempo: vai a foto da loja");
+  const url = await job;
+  if (!url) log("foto IA falhou: vai a foto da loja");
   return url;
 }
 
