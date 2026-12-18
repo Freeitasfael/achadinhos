@@ -153,11 +153,11 @@ async function dispatch() {
     const pinned = ranked[0].pin != null ? head.find((h) => h.id === ranked[0].id) : undefined;
     const achadoPool = !pinned && (await achadoDue(now))
       ? head.filter((h) => discountOf(Number(h.offers.price), h.offers.list_price) >= MIN_DISCOUNT) : [];
-    const achadoChoice = achadoPool.length ? pickNext(achadoPool.map(mixItem), recent) : undefined;
-    // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
-    // tema do dia: os do tema têm peso grande na nota (lib/ranking.ts) e alternam com os outros (lib/mix.ts)
+    // tema do dia: os do tema têm peso grande na nota (lib/ranking.ts) e alternam com os outros (lib/mix.ts), também no achado
     const theme = await dayTheme(now);
     const isTheme = (m: MixItem) => inTheme(theme.cat, m, theme.keywords);
+    const achadoChoice = achadoPool.length ? pickNext(achadoPool.map(mixItem), recent, undefined, Math.random, isTheme) : undefined;
+    // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
     const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1, Math.random, isTheme);
     let item = pinned ?? head.find((h) => h.id === choice?.id) ?? head[0];
     // antes de postar: o mesmo produto está mais barato em outra loja? então vai o mais barato (worker/price-compare.ts)

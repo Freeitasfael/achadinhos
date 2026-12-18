@@ -8,7 +8,7 @@ import { getSettings } from "./settings";
 import { earnScore, MAX_QUEUE_DAYS } from "./score";
 import { pollBoost } from "./poll";
 import { dayTheme, inTheme } from "./day-theme";
-import { isStrong, peakFactor, strongCut } from "./peak";
+import { isPeak, isStrong, peakFactor, strongCut } from "./peak";
 import { spHour } from "./achado";
 
 type Row = {
@@ -23,9 +23,13 @@ export type Ranked = { id: string; offerId: string; score: number; pin: number |
 /** Peso do produto do tema do dia: com a regra de alternar tema/outro (lib/mix.ts) ocupa ~40–50% dos posts */
 export const THEME_BOOST = 5;
 
-/** Ordem de saída: primeiro os fixados no painel (furar fila/arrastar), depois pela nota */
-export function sortRanked(items: Ranked[]): Ranked[] {
-  return [...items].sort((a, b) => (a.pin ?? Infinity) - (b.pin ?? Infinity) || b.score - a.score);
+/**
+ * Ordem de saída: primeiro os fixados no painel (furar fila/arrastar), depois pela nota.
+ * `themeFirst` (pico com tema do dia): os do tema vêm antes de todos os de fora, cada grupo pela nota.
+ */
+export function sortRanked(items: Ranked[], themeFirst = false): Ranked[] {
+  return [...items].sort((a, b) => (a.pin ?? Infinity) - (b.pin ?? Infinity)
+    || (themeFirst ? Number(!!b.theme) - Number(!!a.theme) : 0) || b.score - a.score);
 }
 
 /** ids de queue_items na ordem de saída (opcionalmente só de uma fila), com a nota */
@@ -48,8 +52,19 @@ export async function rankedQueue(queueId?: string, now = new Date()): Promise<R
     }, rate) * (boost.get(p?.category ?? "") ?? 1);
     return { r, score, theme: inTheme(theme.cat, p ?? {}, theme.keywords) };
   });
-  const final = dayAdjust(base.map(({ r, score, theme: t }) => ({ score, price: Number(r.offers!.price), listPrice: r.offers!.list_price, theme: t })), spHour(now));
-  return sortRanked(base.map(({ r, theme: t }, i) => ({ id: r.id, offerId: r.offer_id, score: final[i], pin: r.pin, theme: t })));
+  return rankItems(base.map(({ r, score, theme: t }) => ({ id: r.id, offerId: r.offer_id, score, pin: r.pin, theme: t,
+    price: Number(r.offers!.price), listPrice: r.offers!.list_price })), spHour(now));
+}
+
+/**
+ * Nota do dia + ordem de saída. No pico, com tema do dia na fila, o tema continua na frente (decisão do Rafael
+ * em 18/12/2026): o peso de pico só ordena os fortes antes dos fracos dentro do tema e dentro dos de fora.
+ * Sem tema (automático), o pico vale para todos como sempre.
+ */
+export function rankItems(items: (Ranked & { price: number; listPrice?: number | null })[], hour: number): Ranked[] {
+  const final = dayAdjust(items.map((b) => ({ score: b.score, price: b.price, listPrice: b.listPrice, theme: !!b.theme })), hour);
+  const themeFirst = isPeak(hour) && items.some((b) => b.theme);
+  return sortRanked(items.map((b, i) => ({ id: b.id, offerId: b.offerId, score: final[i], pin: b.pin, theme: b.theme })), themeFirst);
 }
 
 /**
