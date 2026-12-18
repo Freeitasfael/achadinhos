@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoPick, choiceFor, dayBefore, inTheme, parseCfg, themeLabel, weekdayOf } from "./day-theme";
+import { autoPick, choiceFor, dayBefore, inTheme, parseCfg, themeLabel, validChoice, weekdayOf } from "./day-theme";
 
 describe("tema do dia", () => {
   it("configuração vazia: automático todos os dias", () => {
@@ -41,6 +41,13 @@ describe("tema do dia", () => {
     expect(inTheme("games", { category: "tech", title: "Headset Gamer HyperX Cloud" }, games)).toBe(true);
     expect(inTheme("games", { category: "tech", title: "Headset Bluetooth JBL" }, games)).toBe(false);
     expect(inTheme(null, { category: "calcados", title: "Tênis" }, kws)).toBe(false);
+  });
+
+  it("categoria que saiu da lista de palavras-chave vale como automático", () => {
+    const cats = ["calcados", "games"];
+    expect(validChoice("calcados", cats)).toBe("calcados");
+    expect(validChoice("off", cats)).toBe("off");
+    expect(validChoice("moda_antiga", cats)).toBe("auto");
   });
 
   it("datas e nomes", () => {

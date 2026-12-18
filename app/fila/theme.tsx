@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { spDay } from "@/lib/achado";
 import { getSettings } from "@/lib/settings";
-import { choiceFor, clearThemeCache, dayTheme, loadCfg, saveCfg, themeLabel, WEEKDAYS } from "@/lib/day-theme";
+import { choiceFor, clearThemeCache, dayTheme, loadCfg, saveCfg, themeLabel, validChoice, WEEKDAYS } from "@/lib/day-theme";
 
 /** Valores aceitos: "auto", "off" ou uma categoria com palavras-chave de coleta */
 async function valid(choice: string): Promise<boolean> {
@@ -25,11 +25,14 @@ async function saveToday(form: FormData) {
 
 async function saveWeek(form: FormData) {
   "use server";
-  const week = WEEKDAYS.map((_, i) => String(form.get(`d${i}`) || "auto"));
-  for (const w of week) if (!(await valid(w))) redirect("/fila?erro=tema");
+  // categoria que saiu da lista de palavras-chave vira "automático" (não trava o formulário)
+  const cats = Object.keys((await getSettings()).nicheKeywords);
+  const week = WEEKDAYS.map((_, i) => validChoice(String(form.get(`d${i}`) || "auto"), cats));
   const cfg = await loadCfg(), day = spDay(new Date());
   const history = { ...cfg.history };
-  if (!cfg.today || cfg.today.day !== day) delete history[day]; // hoje segue o plano novo
+  const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
+  // hoje segue o plano novo (só escolhe de novo se o dia de hoje mudou no plano)
+  if ((!cfg.today || cfg.today.day !== day) && cfg.week[wd] !== week[wd]) delete history[day];
   await saveCfg({ ...cfg, week, history });
   clearThemeCache();
   revalidatePath("/fila");
@@ -43,8 +46,9 @@ export default async function ThemeCard({ themeCount }: { themeCount: number }) 
   const day = spDay(new Date());
   const cats = Object.keys(settings.nicheKeywords).sort((a, b) => themeLabel(a).localeCompare(themeLabel(b), "pt-BR"));
   const opt = (c: string) => <option key={c} value={c}>{themeLabel(c)}</option>;
-  const changedToday = cfg.today?.day === day;
-  const source = changedToday ? "trocado só hoje" : choiceFor(cfg, day) === "auto" ? "escolha automática" : "plano da semana";
+  const week = cfg.week.map((w) => validChoice(w, cats)); // dia com categoria que saiu da lista aparece como automático
+  const changedToday = cfg.today?.day === day && validChoice(cfg.today.choice, cats) === cfg.today.choice;
+  const source = changedToday ? "trocado só hoje" : validChoice(choiceFor(cfg, day), cats) === "auto" ? "escolha automática" : "plano da semana";
   const todayWd = new Date(`${day}T12:00:00Z`).getUTCDay();
 
   return (
@@ -56,7 +60,7 @@ export default async function ThemeCard({ themeCount }: { themeCount: number }) 
         </div>
         <form action={saveToday} className="row">
           <select name="choice" defaultValue={changedToday ? cfg.today!.choice : "plan"} aria-label="Tema de hoje">
-            <option value="plan">seguir o plano ({NAME[cfg.week[todayWd]] ?? themeLabel(cfg.week[todayWd])})</option>
+            <option value="plan">seguir o plano ({NAME[week[todayWd]] ?? themeLabel(week[todayWd])})</option>
             <option value="auto">automático</option>
             <option value="off">sem tema hoje</option>
             {cats.map(opt)}
@@ -77,10 +81,10 @@ export default async function ThemeCard({ themeCount }: { themeCount: number }) 
             {WEEKDAYS.map((w, i) => (
               <label key={w} style={{ display: "grid", gap: 4 }}>
                 <span>{w}{i === todayWd ? " (hoje)" : ""}</span>
-                <select name={`d${i}`} defaultValue={cfg.week[i]}>
+                <select name={`d${i}`} defaultValue={week[i]}>
                   <option value="auto">automático</option>
                   <option value="off">sem tema</option>
-                  {[...new Set([...cats, ...(cfg.week[i] !== "auto" && cfg.week[i] !== "off" ? [cfg.week[i]] : [])])].map(opt)}
+                  {cats.map(opt)}
                 </select>
               </label>
             ))}

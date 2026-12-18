@@ -113,6 +113,21 @@ export async function saveCfg(cfg: DayThemeCfg) {
   cache = null;
 }
 
+/**
+ * Grava só o tema de um dia no histórico, relendo a configuração logo antes:
+ * não apaga uma troca feita no painel enquanto o automático fazia a escolha.
+ */
+export async function saveHistory(day: string, cat: string) {
+  const cfg = await loadCfg();
+  if (cfg.history[day] === cat) return;
+  await saveCfg({ ...cfg, history: { ...cfg.history, [day]: cat } });
+}
+
+/** Categoria que saiu da lista de palavras-chave vale como "auto" (não trava o plano nem o envio) */
+export function validChoice(choice: ThemeChoice, cats: string[]): ThemeChoice {
+  return choice === "auto" || choice === "off" || cats.includes(choice) ? choice : "auto";
+}
+
 /** Candidatas da escolha automática: categorias com palavras-chave de coleta, com peso de clique e estoque na fila */
 async function candidates(niches: Record<string, string[]>): Promise<Candidate[]> {
   const { data: w } = await db.from("perf_weights").select("key, weight").eq("dim", "category");
@@ -139,7 +154,7 @@ export async function dayTheme(now = new Date()): Promise<DayTheme> {
   try {
     const [cfg, { data: s }] = await Promise.all([loadCfg(), db.from("settings").select("niche_keywords").eq("id", 1).single()]);
     const niches = (s?.niche_keywords ?? {}) as Record<string, string[]>;
-    const choice = choiceFor(cfg, day);
+    const choice = validChoice(choiceFor(cfg, day), Object.keys(niches));
     let cat: string | null = null;
     if (choice === "auto") {
       cat = cfg.history[day] ?? null;
@@ -148,7 +163,7 @@ export async function dayTheme(now = new Date()): Promise<DayTheme> {
         cat = autoPick(await candidates(niches), avoid);
       }
     } else if (choice !== "off") cat = choice;
-    if (cat && cfg.history[day] !== cat) await saveCfg({ ...cfg, history: { ...cfg.history, [day]: cat } });
+    if (cat && cfg.history[day] !== cat) await saveHistory(day, cat);
     v = { cat, choice, keywords: cat ? niches[cat] ?? [] : [] };
   } catch (e) {
     console.log(new Date().toISOString(), "[tema do dia]", (e as Error).message);
