@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickNext, similar } from "./mix";
+import { MIX_WINDOW, pickNext, similar, themedWindow } from "./mix";
 
 const it_ = (id: string, title: string, category = "casa") => ({ id, title, category });
 
@@ -96,5 +96,53 @@ describe("tema do dia na mistura", () => {
   it("sem produto do tema na fila, segue normal (não trava)", () => {
     const queue = [it_("c", "Café 1kg", "mercado"), it_("f", "Fone JBL", "tech")];
     expect(pickNext(queue, [], undefined, Math.random, isTheme)?.id).toBe("c");
+  });
+});
+
+describe("tema do dia com muito estoque do tema", () => {
+  const isTheme = (q: { category?: string | null }) => q.category === "calcados";
+
+  it("janela: no máximo metade do tema, fixados sempre entram, completa se faltar dos outros", () => {
+    const ranked = [
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, theme: true, pin: null as number | null })),
+      ...Array.from({ length: 5 }, (_, i) => ({ id: `o${i}`, theme: false, pin: null as number | null })),
+    ];
+    const w = themedWindow(ranked);
+    expect(w).toHaveLength(MIX_WINDOW);
+    expect(w.filter((r) => !r.theme)).toHaveLength(5); // todos os de fora entram
+    expect(w.map((r) => r.id).slice(0, 3)).toEqual(["t0", "t1", "t2"]); // mantém a ordem da nota
+    const pinned = [{ id: "p", theme: true, pin: 0 }, ...ranked];
+    expect(themedWindow(pinned)[0].id).toBe("p");
+    const many = [...ranked, ...Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, theme: false, pin: null }))];
+    expect(themedWindow(many).filter((r) => r.theme)).toHaveLength(MIX_WINDOW / 2);
+  });
+
+  it("fila só do tema + poucos de fora, passando pelo corte da janela: nunca dois do tema seguidos nem parecidos", () => {
+    const brands = ["Nike", "Adidas", "Mizuno", "Olympikus", "Fila", "Puma", "Asics", "Vans", "Converse", "Reebok"];
+    // 60 do tema com nota alta (×5), muitos do mesmo modelo em cores diferentes; 6 de fora com nota baixa
+    const all = [
+      ...Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, title: `Tênis ${brands[i % 10]} Revolution Cor${i}`, category: "calcados", theme: true, pin: null, w: 5 + (i % 7) })),
+      ...["Fone Bluetooth JBL", "Ração Gato Golden", "Café Torrado 1kg", "Panela Pressão Tramontina", "Mouse Gamer Logitech", "Garrafa Térmica Stanley"]
+        .map((t, i) => ({ id: `o${i}`, title: t, category: ["tech", "pet", "mercado", "cozinha", "games", "casa"][i], theme: false, pin: null, w: 1 })),
+    ].sort((a, b) => b.w - a.w);
+    let seed = 11; const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const sent: typeof all = [];
+    for (let n = 0; n < 12; n++) {
+      const win = themedWindow(all);
+      const next = pickNext(win, [...sent].reverse(), (q) => q.w, rng, isTheme)!;
+      sent.push(next); all.splice(all.indexOf(next), 1);
+    }
+    for (let i = 1; i < sent.length; i++) {
+      expect(sent[i].theme && sent[i - 1].theme).toBe(false);
+      if (sent[i].theme) for (const prev of sent.slice(Math.max(0, i - 6), i)) expect(similar(prev.title, sent[i].title, 0.8)).toBe(false);
+    }
+    expect(sent.filter((s) => s.theme)).toHaveLength(6); // metade dos 12
+  });
+
+  it("faixa extra: depois de um do tema, prefere um de fora mesmo do mesmo tipo do penúltimo", () => {
+    const shoe = (id: string, m: string) => ({ id, title: `Tênis ${m} Corrida`, category: "calcados" });
+    const queue = [shoe("t1", "Nike"), shoe("t2", "Adidas"), { id: "f", title: "Fone Sem Fio Philips", category: "tech" }];
+    const recent = [shoe("y", "Mizuno"), { id: "z", title: "Fone Bluetooth JBL", category: "tech" }];
+    expect(pickNext(queue, recent, undefined, Math.random, isTheme)?.id).toBe("f");
   });
 });

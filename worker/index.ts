@@ -15,7 +15,7 @@ import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/a
 import { addPrimeToPost } from "../lib/amazon-deals";
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
 import { processSearches } from "./search";
-import { MIX_WINDOW, pickNext, SIMILAR_GAP, type MixItem } from "../lib/mix";
+import { pickNext, SIMILAR_GAP, themedWindow, type MixItem } from "../lib/mix";
 import { dayTheme, inTheme } from "../lib/day-theme";
 import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
 import { linkForGroup } from "../lib/track";
@@ -133,7 +133,7 @@ async function dispatch() {
     if (needsWa) waDownSince = null;
     // os melhores pela nota de "quanto rende" (comissão, cliques, desconto, novidade); a mistura escolhe entre eles
     // um que seja diferente dos últimos posts (outra categoria, outro tipo)
-    const ranked = (await rankedQueue(q.id, now)).slice(0, MIX_WINDOW);
+    const ranked = themedWindow(await rankedQueue(q.id, now)); // no máximo metade da janela do tema do dia
     if (!ranked.length) continue;
     const score = new Map(ranked.map((r) => [r.id, r.score]));
     const { data: rows } = await db.from("queue_items").select("*, offers(*, products(*))").in("id", ranked.map((r) => r.id));
@@ -263,7 +263,7 @@ async function sendCampaigns() {
 let topCache: { at: number; ids: string[] } | null = null;
 async function topQueueIds(): Promise<string[]> {
   if (!topCache || Date.now() - topCache.at > 2 * 60_000) {
-    topCache = { at: Date.now(), ids: (await rankedQueue()).slice(0, MIX_WINDOW).map((r) => r.id) };
+    topCache = { at: Date.now(), ids: themedWindow(await rankedQueue()).map((r) => r.id) };
   }
   return topCache.ids;
 }

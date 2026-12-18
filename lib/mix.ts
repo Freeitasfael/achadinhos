@@ -54,10 +54,30 @@ export function pickNext<T extends MixItem>(queue: T[], recent: MixItem[], weigh
   const tiers = [
     pool.filter((q) => theme(q) ? themeOk(q) : notSimilar(q) && !(q.category && lastCats.includes(q.category))),
     pool.filter((q) => theme(q) ? themeOk(q) : notSimilar(q)),
+    // ainda sem dois do tema seguidos e sem produto parecido (só aceita o mesmo tipo de produto)
+    pool.filter((q) => !(theme(q) && prevTheme) && !near.some((r) => similar(r.title, q.title))),
     pool,
   ];
   const tier = tiers.find((t) => t.length)!;
   return weight ? weightedPick(tier.slice(0, PICK_AMONG), weight, rng) : tier[0];
+}
+
+/**
+ * Janela de escolha com cota do tema do dia: no máximo metade dela com produtos do tema, o resto com os outros
+ * (pela ordem da nota). Se faltar dos outros, completa com o que houver. Fixados (pin) sempre entram.
+ * Sem isso, com o tema ×5 na nota, a janela inteira virava tema e saíam dois do tema seguidos.
+ */
+export function themedWindow<T extends { theme?: boolean; pin?: number | null }>(ranked: T[], size = MIX_WINDOW): T[] {
+  const maxTheme = Math.floor(size / 2);
+  const keep = new Set<T>();
+  let nTheme = 0;
+  for (const r of ranked) {
+    if (keep.size >= size) break;
+    if (r.pin != null || !r.theme) keep.add(r);
+    else if (nTheme < maxTheme) { keep.add(r); nTheme++; }
+  }
+  for (const r of ranked) { if (keep.size >= size) break; keep.add(r); }
+  return ranked.filter((r) => keep.has(r));
 }
 
 /** Com pesos (cliques por post), sorteia entre os primeiros candidatos: quem converte mais sai mais vezes */
