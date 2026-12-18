@@ -1,13 +1,58 @@
 import { aiImage, imageReady } from "./ai";
 import { db } from "./db";
+import { spDay } from "./achado";
 
 /**
  * Foto do post feita pela IA (OpenAI, gpt-image-2, qualidade "low" = a mais barata; aprovada nas amostras).
+ * Feita na hora do envio, só para o produto que vai sair (worker/index.ts aiPhotoForSend).
  * Mantém o produto igual à foto da loja e troca só o fundo/cenário por categoria.
  * Liga com AI_IMAGES=on + OPENAI_API_KEY. Qualquer falha → o envio usa a foto original.
  */
 /** Foto com IA ligada: AI_IMAGES=on e a chave do provedor de imagem escolhido (OpenAI ou Gemini) */
 export const aiImagesEnabled = () => process.env.AI_IMAGES === "on" && imageReady();
+
+/*
+ * Economia (pedido em 18/12/2026, a conta da OpenAI estava alta): antes o robô preparava fotos para os ~30
+ * primeiros da fila, e metade nunca saía. Agora a foto é feita só na hora do envio, só para o produto
+ * escolhido, só quando o post rende mais, e com um teto por dia. Fora disso vai a foto da loja.
+ */
+
+/** Teto padrão de fotos com IA por dia (horário de São Paulo) */
+export const AI_DAILY_MAX_DEFAULT = 30;
+/** Quanto o envio espera a foto ficar pronta; passou disso, vai com a foto da loja */
+export const AI_WAIT_MS = 75_000;
+
+/** Teto do dia (Configurações → Integrações, AI_IMAGES_DAILY_MAX); em branco ou inválido = padrão; 0 = nenhuma */
+export function dailyMax(raw = process.env.AI_IMAGES_DAILY_MAX): number {
+  const n = Number(String(raw ?? "").trim());
+  return raw != null && String(raw).trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : AI_DAILY_MAX_DEFAULT;
+}
+
+export type PhotoCtx = { peak: boolean; theme: boolean; strong: boolean; achado: boolean };
+/** Por que este post merece foto com IA (ou null = vai com a foto da loja): só onde rende */
+export function aiPhotoReason(c: PhotoCtx): string | null {
+  if (c.achado) return "achado do dia";
+  if (c.theme) return "tema do dia";
+  if (c.strong) return "oferta forte";
+  if (c.peak) return "horário de pico";
+  return null;
+}
+
+/** Começo do dia de hoje em São Paulo (sem horário de verão: UTC-3) */
+export const spDayStart = (now = new Date()) => new Date(`${spDay(now)}T00:00:00-03:00`);
+
+/** Fotos feitas hoje: arquivos da raiz da pasta "posts" (só a foto IA do post fica na raiz; pastas não têm id) */
+export function countToday(files: { id?: string | null; created_at?: string | null }[], now = new Date()): number {
+  const start = spDayStart(now).getTime();
+  return files.filter((f) => f.id && f.created_at && Date.parse(f.created_at) >= start).length;
+}
+
+/** Quantas fotos com IA foram feitas hoje (para o teto e para o painel) */
+export async function aiImagesToday(now = new Date()): Promise<number> {
+  const { data, error } = await db.storage.from("posts").list("", { limit: 1000, sortBy: { column: "created_at", order: "desc" } });
+  if (error) throw new Error(`fotos de hoje: ${error.message}`);
+  return countToday(data || [], now);
+}
 
 const SCENES: Record<string, string> = {
   cozinha: "on a clean, bright modern kitchen countertop with soft daylight",

@@ -18,7 +18,8 @@ type Row = {
 };
 
 /** `theme` = produto do tema do dia (lib/day-theme.ts) */
-export type Ranked = { id: string; offerId: string; score: number; pin: number | null; theme?: boolean };
+/** `strong` = oferta forte (lib/peak.ts): usada também para decidir quem ganha foto com IA */
+export type Ranked = { id: string; offerId: string; score: number; pin: number | null; theme?: boolean; strong?: boolean };
 
 /** Peso do produto do tema do dia: com a regra de alternar tema/outro (lib/mix.ts) ocupa ~40–50% dos posts */
 export const THEME_BOOST = 5;
@@ -62,9 +63,10 @@ export async function rankedQueue(queueId?: string, now = new Date()): Promise<R
  * Sem tema (automático), o pico vale para todos como sempre.
  */
 export function rankItems(items: (Ranked & { price: number; listPrice?: number | null })[], hour: number): Ranked[] {
-  const final = dayAdjust(items.map((b) => ({ score: b.score, price: b.price, listPrice: b.listPrice, theme: !!b.theme })), hour);
+  const base = items.map((b) => ({ score: b.score, price: b.price, listPrice: b.listPrice, theme: !!b.theme }));
+  const final = dayAdjust(base, hour), strong = strongFlags(base);
   const themeFirst = isPeak(hour) && items.some((b) => b.theme);
-  return sortRanked(items.map((b, i) => ({ id: b.id, offerId: b.offerId, score: final[i], pin: b.pin, theme: b.theme })), themeFirst);
+  return sortRanked(items.map((b, i) => ({ id: b.id, offerId: b.offerId, score: final[i], pin: b.pin, theme: b.theme, strong: strong[i] })), themeFirst);
 }
 
 /**
@@ -72,8 +74,14 @@ export function rankItems(items: (Ranked & { price: number; listPrice?: number |
  * com desconto grande ou nota no topo — sobem no pico e esperam fora dele).
  */
 export function dayAdjust(items: { score: number; price: number; listPrice?: number | null; theme: boolean }[], hour: number): number[] {
+  const strong = strongFlags(items);
+  return items.map((b, i) => b.score * peakFactor(strong[i], hour) * (b.theme ? THEME_BOOST : 1));
+}
+
+/** Quem é oferta forte na fila (lib/peak.ts), pela nota antes do ajuste do dia */
+export function strongFlags(items: { score: number; price: number; listPrice?: number | null }[]): boolean[] {
   const cut = strongCut(items.map((b) => b.score));
-  return items.map((b) => b.score * peakFactor(isStrong(b, b.score, cut), hour) * (b.theme ? THEME_BOOST : 1));
+  return items.map((b) => isStrong(b, b.score, cut));
 }
 
 /** Tira da fila o que passou de MAX_QUEUE_DAYS dias esperando (preço e estoque já podem ter mudado) */

@@ -17,14 +17,15 @@ import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collec
 import { processSearches } from "./search";
 import { pickNext, SIMILAR_GAP, themedWindow, type MixItem } from "../lib/mix";
 import { dayTheme, inTheme } from "../lib/day-theme";
-import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
+import { AI_WAIT_MS, aiImagesEnabled, aiImagesToday, aiPhotoReason, dailyMax, makePostImage, type PhotoCtx } from "../lib/aiimage";
+import { isPeak } from "../lib/peak";
 import { linkForGroup } from "../lib/track";
 import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
 import { resolveGeo } from "../lib/geo";
 import { refreshWeights } from "../lib/perf";
 import { pruneOldQueue, rankedQueue } from "../lib/ranking";
 import { sendPollResults, sendWeeklyPoll } from "../lib/poll";
-import { achadoDue, achadoHeader, claimAchado, discountOf, lowestSeen, MIN_DISCOUNT } from "../lib/achado";
+import { achadoDue, achadoHeader, claimAchado, discountOf, lowestSeen, MIN_DISCOUNT, spHour } from "../lib/achado";
 import { dedupeQueue } from "../lib/dedupe-queue";
 import { cheaperElsewhere } from "./price-compare";
 import { getBridge } from "../lib/wa-bridge";
@@ -160,6 +161,7 @@ async function dispatch() {
     // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
     const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1, Math.random, isTheme);
     let item = pinned ?? head.find((h) => h.id === choice?.id) ?? head[0];
+    const strong = !!ranked.find((r) => r.id === item.id)?.strong; // vale também para o mais barato da outra loja (mesmo produto)
     // antes de postar: o mesmo produto está mais barato em outra loja? então vai o mais barato (worker/price-compare.ts)
     const checkedAt = item.offers.price_check?.at ? Date.parse(item.offers.price_check.at) : 0;
     if (Date.now() - checkedAt > 12 * 3600e3) {
@@ -172,6 +174,12 @@ async function dispatch() {
       }
     }
 
+    // foto com IA só do produto que vai sair, e só se o post rende mais (pico, tema, forte, achado), dentro do teto do dia.
+    // Feita antes da reserva da vez: se demorar ou falhar, vai a foto da loja; a reserva abaixo continua evitando envio duplo.
+    const aiPhoto = await aiPhotoForSend(item.offers, {
+      peak: isPeak(spHour(now)), theme: isTheme(mixItem(item)), strong, achado: !!achadoChoice,
+    }).catch((e) => { log("foto IA", redact((e as Error).message)); return null; });
+
     // Reserva a vez da fila ANTES de enviar: só passa quem trocar o next_send_at que leu.
     // Evita envio duplo quando duas cópias do robô rodam juntas (troca de versão no Render).
     const wait = q.min_interval_sec + Math.random() * (q.max_interval_sec - q.min_interval_sec);
@@ -181,7 +189,7 @@ async function dispatch() {
     if (!claimed?.length) continue; // outra cópia já pegou esta vez
 
     const offer = item.offers; const product = offer.products;
-    const photo = offer.ai_image_url || product.image_url; // foto da IA se já estiver pronta
+    const photo = aiPhoto || offer.ai_image_url || product.image_url; // foto da IA se ficou pronta; senão a da loja
     const isAchado = !!achadoChoice && await claimAchado(now); // só 1 por dia, mesmo com 2 cópias do robô
     const header = isAchado ? achadoHeader(await lowestSeen(product.id, Number(offer.price))) : "";
     if (isAchado) log(`achado do dia: ${product.title.slice(0, 60)}`);
@@ -255,11 +263,7 @@ async function sendCampaigns() {
   }
 }
 
-/**
- * Fotos com IA: prepara antes da hora de enviar, para o envio não esperar.
- * Pega os primeiros da fila (a janela onde o envio escolhe) que ainda não têm foto; até 3 por rodada.
- */
-/** Os produtos de onde o envio vai escolher (para a IA preparar foto e texto só deles) */
+/** Os produtos de onde o envio vai escolher (para a IA preparar o texto só deles) */
 let topCache: { at: number; ids: string[] } | null = null;
 async function topQueueIds(): Promise<string[]> {
   if (!topCache || Date.now() - topCache.at > 2 * 60_000) {
@@ -268,24 +272,41 @@ async function topQueueIds(): Promise<string[]> {
   return topCache.ids;
 }
 
-async function prepImages() {
-  if (!aiImagesEnabled() || (await getSettings()).paused) return;
-  // só a janela de onde o envio escolhe: não gasta com produto que ainda vai demorar (ou nunca sair)
-  const { data } = await db.from("queue_items").select("offers(id, ai_image_status, products(title, image_url, category))")
-    .in("id", await topQueueIds());
-  type O = { id: string; ai_image_status: string | null; products: { title: string; image_url: string | null; category: string | null } | null };
-  const todo = ((data || []) as unknown as { offers: O | null }[]).filter((r) => r.offers && !r.offers.ai_image_status).slice(0, 3);
-  for (const row of todo as { offers: O }[]) {
-    const o = row.offers, p = o.products;
-    if (!p?.image_url) { await db.from("offers").update({ ai_image_status: "skip" }).eq("id", o.id); continue; }
-    try {
-      const url = await makePostImage(o.id, p.image_url, p.title, p.category);
-      await db.from("offers").update({ ai_image_url: url, ai_image_status: "ok" }).eq("id", o.id);
-    } catch (e) {
-      await db.from("offers").update({ ai_image_status: "error" }).eq("id", o.id);
-      log("foto IA", redact((e as Error).message));
-    }
+/**
+ * Foto com IA na hora do envio (economia, 18/12/2026). Antes, 3 fotos a cada 2 min para a janela da fila: metade
+ * nunca saía. Agora: só o produto escolhido, só onde rende (lib/aiimage.ts aiPhotoReason), até o teto do dia.
+ * Espera no máximo AI_WAIT_MS; se passar, envia com a foto da loja e a foto que chegar depois fica guardada na oferta.
+ */
+const aiJobs = new Map<string, Promise<string | null>>();
+type PhotoOffer = { id: string; ai_image_url: string | null; ai_image_status: string | null;
+  products: { title: string; image_url: string | null; category: string | null } };
+async function aiPhotoForSend(o: PhotoOffer, ctx: PhotoCtx): Promise<string | null> {
+  if (o.ai_image_url || o.ai_image_status || !aiImagesEnabled()) return null; // já tem, já falhou/pulou, ou IA desligada
+  const p = o.products;
+  if (!p?.image_url) return null;
+  const why = aiPhotoReason(ctx);
+  if (!why) return null;
+  let job = aiJobs.get(o.id);
+  if (!job) {
+    const max = dailyMax();
+    const done = (await aiImagesToday()) + aiJobs.size; // as que ainda estão sendo feitas também contam
+    if (done >= max) { log(`foto IA: teto do dia (${max}) atingido; vai a foto da loja`); return null; }
+    log(`foto IA (${why}): ${p.title.slice(0, 50)}`);
+    job = makePostImage(o.id, p.image_url, p.title, p.category)
+      .then(async (url) => { await db.from("offers").update({ ai_image_url: url, ai_image_status: "ok" }).eq("id", o.id); return url; })
+      .catch(async (e) => {
+        await db.from("offers").update({ ai_image_status: "error" }).eq("id", o.id);
+        log("foto IA", redact((e as Error).message));
+        return null;
+      })
+      .finally(() => aiJobs.delete(o.id));
+    aiJobs.set(o.id, job);
   }
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), AI_WAIT_MS); });
+  const url = await Promise.race([job, late]).finally(() => clearTimeout(timer));
+  if (!url) log("foto IA não ficou pronta a tempo: vai a foto da loja");
+  return url;
 }
 
 /** Chamada com IA nos próximos da fila que ainda estão no formato antigo (5 por vez, a cada 2 min) */
@@ -343,7 +364,6 @@ function every(expr: string, name: string, fn: () => Promise<void>) {
 if (process.env.COLLECT !== "0") every("*/30 * * * *", "collect", collect);
 every("* * * * *", "dispatch", dispatch);
 every("* * * * *", "campanhas", sendCampaigns);
-every("*/2 * * * *", "fotos", prepImages);
 every("*/2 * * * *", "textos", prepTexts);
 every("*/2 * * * *", "amazon", processManualLinks);
 every("*/10 * * * *", "cidades", resolveGeo);
