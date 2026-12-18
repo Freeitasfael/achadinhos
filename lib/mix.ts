@@ -18,12 +18,19 @@ const words = (t: string) => new Set(
 );
 
 /** títulos parecidos: metade ou mais das palavras em comum ("Aspirador Vertical Mondial" × "Aspirador De Pó Vertical Wap") */
-export function similar(a: string, b: string): boolean {
+export function similar(a: string, b: string, min = 0.5): boolean {
   const A = words(a), B = words(b);
   if (!A.size || !B.size) return false;
   let common = 0; for (const w of A) if (B.has(w)) common++;
-  return common / Math.min(A.size, B.size) >= 0.5;
+  return common / Math.min(A.size, B.size) >= min;
 }
+
+/**
+ * Tema do dia (lib/day-theme.ts): os produtos do tema podem sair sem respeitar a categoria/tipo dos últimos posts
+ * (senão nunca passariam de 1 a cada 3), mas nunca dois do tema seguidos: alterna tema / outro.
+ * Entre eles só barra o quase igual (80% das palavras em comum), não o "parecido" (Tênis Masculino Nike × Tênis Masculino Adidas).
+ */
+export const THEME_SIMILAR = 0.8;
 
 /** mesmo "tipo" de produto: primeira palavra relevante igual (aspirador, fone, tenis...) */
 function headWord(t: string): string { return [...words(t)][0] ?? ""; }
@@ -32,14 +39,23 @@ function headWord(t: string): string { return [...words(t)][0] ?? ""; }
  * Escolhe o próximo item. `queue` em ordem de chegada; `recent` = últimos enviados, do mais novo ao mais velho.
  * Prioridade: 1) categoria e tipo diferentes e nada parecido; 2) só nada parecido; 3) o mais antigo.
  */
-export function pickNext<T extends MixItem>(queue: T[], recent: MixItem[], weight?: (q: T) => number, rng = Math.random): T | undefined {
+export function pickNext<T extends MixItem>(queue: T[], recent: MixItem[], weight?: (q: T) => number, rng = Math.random,
+  isTheme?: (q: MixItem) => boolean): T | undefined {
   const pool = queue.slice(0, MIX_WINDOW);
   if (!pool.length) return undefined;
   const lastCats = recent.slice(0, SAME_CATEGORY_GAP).map((r) => r.category).filter(Boolean);
   const lastHeads = recent.slice(0, SAME_CATEGORY_GAP).map((r) => headWord(r.title));
   const near = recent.slice(0, SIMILAR_GAP);
   const notSimilar = (q: T) => !near.some((r) => similar(r.title, q.title)) && !lastHeads.includes(headWord(q.title));
-  const tiers = [pool.filter((q) => notSimilar(q) && !(q.category && lastCats.includes(q.category))), pool.filter(notSimilar), pool];
+  // tema do dia: só se o último post não foi do tema, e nada quase igual aos últimos
+  const prevTheme = !!isTheme && !!recent[0] && isTheme(recent[0]);
+  const theme = (q: T) => !!isTheme?.(q);
+  const themeOk = (q: T) => !prevTheme && !near.some((r) => similar(r.title, q.title, THEME_SIMILAR));
+  const tiers = [
+    pool.filter((q) => theme(q) ? themeOk(q) : notSimilar(q) && !(q.category && lastCats.includes(q.category))),
+    pool.filter((q) => theme(q) ? themeOk(q) : notSimilar(q)),
+    pool,
+  ];
   const tier = tiers.find((t) => t.length)!;
   return weight ? weightedPick(tier.slice(0, PICK_AMONG), weight, rng) : tier[0];
 }

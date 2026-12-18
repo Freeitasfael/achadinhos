@@ -15,7 +15,8 @@ import { AmazonBlockedError, amazonEnabled, collectAmazon } from "./collectors/a
 import { addPrimeToPost } from "../lib/amazon-deals";
 import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collect";
 import { processSearches } from "./search";
-import { MIX_WINDOW, pickNext, SIMILAR_GAP } from "../lib/mix";
+import { MIX_WINDOW, pickNext, SIMILAR_GAP, type MixItem } from "../lib/mix";
+import { dayTheme, inTheme } from "../lib/day-theme";
 import { aiImagesEnabled, makePostImage } from "../lib/aiimage";
 import { linkForGroup } from "../lib/track";
 import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
@@ -132,7 +133,7 @@ async function dispatch() {
     if (needsWa) waDownSince = null;
     // os melhores pela nota de "quanto rende" (comissão, cliques, desconto, novidade); a mistura escolhe entre eles
     // um que seja diferente dos últimos posts (outra categoria, outro tipo)
-    const ranked = (await rankedQueue(q.id)).slice(0, MIX_WINDOW);
+    const ranked = (await rankedQueue(q.id, now)).slice(0, MIX_WINDOW);
     if (!ranked.length) continue;
     const score = new Map(ranked.map((r) => [r.id, r.score]));
     const { data: rows } = await db.from("queue_items").select("*, offers(*, products(*))").in("id", ranked.map((r) => r.id));
@@ -154,7 +155,10 @@ async function dispatch() {
       ? head.filter((h) => discountOf(Number(h.offers.price), h.offers.list_price) >= MIN_DISCOUNT) : [];
     const achadoChoice = achadoPool.length ? pickNext(achadoPool.map(mixItem), recent) : undefined;
     // senão, sorteio entre os primeiros com peso = nota: quem rende mais sai mais vezes, sem ficar sempre igual
-    const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1);
+    // tema do dia: os do tema têm peso grande na nota (lib/ranking.ts) e alternam com os outros (lib/mix.ts)
+    const theme = await dayTheme(now);
+    const isTheme = (m: MixItem) => inTheme(theme.cat, m, theme.keywords);
+    const choice = achadoChoice ?? pickNext(head.map(mixItem), recent, (h) => score.get(h.id) ?? 1, Math.random, isTheme);
     let item = pinned ?? head.find((h) => h.id === choice?.id) ?? head[0];
     // antes de postar: o mesmo produto está mais barato em outra loja? então vai o mais barato (worker/price-compare.ts)
     const checkedAt = item.offers.price_check?.at ? Date.parse(item.offers.price_check.at) : 0;

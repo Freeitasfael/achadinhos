@@ -50,3 +50,51 @@ describe("mistura dos posts", () => {
     expect(coz).toBeGreaterThan(280);
   });
 });
+
+describe("tema do dia na mistura", () => {
+  const isTheme = (q: { category?: string | null }) => q.category === "calcados";
+  const shoe = (id: string, model: string) => ({ id, title: `Tênis Masculino ${model} Corrida`, category: "calcados" });
+
+  it("produto do tema sai mesmo com outro do tema 2 posts atrás, mas nunca dois seguidos", () => {
+    const queue = [shoe("t1", "Nike Revolution"), it_("c", "Café 1kg", "mercado")];
+    const twoAgo = [it_("x", "Fone JBL", "tech"), shoe("y", "Adidas Runfalcon")];
+    expect(pickNext(queue, twoAgo, undefined, Math.random, isTheme)?.id).toBe("t1");
+    const justSent = [shoe("y", "Adidas Runfalcon"), it_("x", "Fone JBL", "tech")];
+    expect(pickNext(queue, justSent, undefined, Math.random, isTheme)?.id).toBe("c");
+  });
+
+  it("não repete o produto quase igual nem no tema", () => {
+    const queue = [shoe("t1", "Nike Revolution 7"), it_("c", "Café 1kg", "mercado")];
+    const recent = [it_("x", "Fone JBL", "tech"), shoe("y", "Nike Revolution 7")];
+    expect(pickNext(queue, recent, undefined, Math.random, isTheme)?.id).toBe("c");
+  });
+
+  it("com peso do tema, o tema ocupa perto de metade dos posts (nunca mais)", () => {
+    const brands = ["Nike", "Adidas", "Mizuno", "Olympikus", "Fila", "Puma", "Asics", "Vans", "Converse", "Reebok", "Kappa", "Umbro"];
+    const others = ["Fone Bluetooth", "Ração Gato", "Café Torrado", "Panela Pressão", "Mouse Gamer", "Garrafa Térmica", "Camiseta Polo",
+      "Cadeira Gamer", "Liquidificador Turbo", "Caderno Universitário", "Furadeira Impacto", "Boneca Bebê", "Perfume Floral",
+      "Smartwatch Esportivo", "Toalha Banho", "Carregador Turbo", "Lâmpada Led", "Pote Hermético"];
+    const cats = ["tech", "pet", "mercado", "cozinha", "games", "casa", "moda_masculina", "games", "cozinha", "papelaria", "ferramentas", "brinquedos", "perfumaria", "tech", "casa", "celulares", "casa", "cozinha"];
+    let seed = 7; const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let share = 0;
+    for (let run = 0; run < 20; run++) {
+      const queue = [...brands.map((b, i) => ({ ...shoe(`t${i}`, `${b} Linha${i}`), w: 5 })),
+        ...others.map((o, i) => ({ ...it_(`o${i}`, `${o} Modelo${i}`, cats[i]), w: 1 }))].sort((a, b) => b.w - a.w);
+      const sent: typeof queue = [];
+      for (let n = 0; n < 20; n++) {
+        const next = pickNext(queue, [...sent].reverse(), (q) => q.w, rng, isTheme)!;
+        sent.push(next); queue.splice(queue.indexOf(next), 1);
+      }
+      const ids = sent.map((s) => s.id);
+      for (let i = 1; i < ids.length; i++) expect(ids[i].startsWith("t") && ids[i - 1].startsWith("t")).toBe(false);
+      share += ids.filter((id) => id.startsWith("t")).length / ids.length / 20;
+    }
+    expect(share).toBeGreaterThanOrEqual(0.4);
+    expect(share).toBeLessThanOrEqual(0.5);
+  });
+
+  it("sem produto do tema na fila, segue normal (não trava)", () => {
+    const queue = [it_("c", "Café 1kg", "mercado"), it_("f", "Fone JBL", "tech")];
+    expect(pickNext(queue, [], undefined, Math.random, isTheme)?.id).toBe("c");
+  });
+});

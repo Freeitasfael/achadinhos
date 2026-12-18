@@ -7,14 +7,21 @@ import { weightFn } from "./perf";
 import { getSettings } from "./settings";
 import { earnScore, MAX_QUEUE_DAYS } from "./score";
 import { pollBoost } from "./poll";
+import { dayTheme, inTheme } from "./day-theme";
+import { isStrong, peakFactor, strongCut } from "./peak";
+import { spHour } from "./achado";
 
 type Row = {
   id: string; offer_id: string; queue_id: string; created_at: string; pin: number | null;
   offers: { price: number; list_price: number | null; commission_rate: number | null; created_at: string;
-    products: { category: string | null; marketplace: string } | null } | null;
+    products: { category: string | null; marketplace: string; title: string } | null } | null;
 };
 
-export type Ranked = { id: string; offerId: string; score: number; pin: number | null };
+/** `theme` = produto do tema do dia (lib/day-theme.ts) */
+export type Ranked = { id: string; offerId: string; score: number; pin: number | null; theme?: boolean };
+
+/** Peso do produto do tema do dia: com a regra de alternar tema/outro (lib/mix.ts) ocupa ~40–50% dos posts */
+export const THEME_BOOST = 5;
 
 /** Ordem de saída: primeiro os fixados no painel (furar fila/arrastar), depois pela nota */
 export function sortRanked(items: Ranked[]): Ranked[] {
@@ -22,25 +29,36 @@ export function sortRanked(items: Ranked[]): Ranked[] {
 }
 
 /** ids de queue_items na ordem de saída (opcionalmente só de uma fila), com a nota */
-export async function rankedQueue(queueId?: string): Promise<Ranked[]> {
-  const [rows, weight, cfg] = await Promise.all([
+export async function rankedQueue(queueId?: string, now = new Date()): Promise<Ranked[]> {
+  const [rows, weight, cfg, theme] = await Promise.all([
     fetchAll<Row>(() => {
       const q = db.from("queue_items")
-        .select("id, offer_id, queue_id, created_at, pin, offers(price, list_price, commission_rate, created_at, products(category, marketplace))");
+        .select("id, offer_id, queue_id, created_at, pin, offers(price, list_price, commission_rate, created_at, products(category, marketplace, title))");
       return (queueId ? q.eq("queue_id", queueId) : q).order("id");
     }),
-    weightFn(), getSettings(),
+    weightFn(), getSettings(), dayTheme(now),
   ]);
   const boost = await pollBoost(); // o que o grupo pediu na enquete da semana sobe na fila
   const rate = cfg.defaultCommissionPct / 100;
-  return sortRanked(rows.filter((r) => r.offers).map((r) => {
+  const base = rows.filter((r) => r.offers).map((r) => {
     const o = r.offers!, p = o.products;
     const score = earnScore({
       price: Number(o.price), listPrice: o.list_price, commissionRate: o.commission_rate, createdAt: o.created_at ?? r.created_at,
       clickWeight: weight({ category: p?.category, marketplace: p?.marketplace, price: Number(o.price) }),
     }, rate) * (boost.get(p?.category ?? "") ?? 1);
-    return { id: r.id, offerId: r.offer_id, score, pin: r.pin };
-  }));
+    return { r, score, theme: inTheme(theme.cat, p ?? {}, theme.keywords) };
+  });
+  const final = dayAdjust(base.map(({ r, score, theme: t }) => ({ score, price: Number(r.offers!.price), listPrice: r.offers!.list_price, theme: t })), spHour(now));
+  return sortRanked(base.map(({ r, theme: t }, i) => ({ id: r.id, offerId: r.offer_id, score: final[i], pin: r.pin, theme: t })));
+}
+
+/**
+ * Ajuste do dia sobre a nota: tema do dia (× THEME_BOOST) e horário de pico (ofertas fortes — baratas
+ * com desconto grande ou nota no topo — sobem no pico e esperam fora dele).
+ */
+export function dayAdjust(items: { score: number; price: number; listPrice?: number | null; theme: boolean }[], hour: number): number[] {
+  const cut = strongCut(items.map((b) => b.score));
+  return items.map((b) => b.score * peakFactor(isStrong(b, b.score, cut), hour) * (b.theme ? THEME_BOOST : 1));
 }
 
 /** Tira da fila o que passou de MAX_QUEUE_DAYS dias esperando (preço e estoque já podem ter mudado) */
