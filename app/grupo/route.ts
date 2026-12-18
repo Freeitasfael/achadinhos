@@ -3,7 +3,7 @@
  * e para quem quiser entrar no grupo. Mostra as últimas ofertas enviadas e o botão de entrar.
  */
 import { db } from "@/lib/db";
-import { getBridge } from "@/lib/wa-bridge";
+import { baseUrl, groupInvite, saveGrupoEvento, visitOf } from "@/lib/grupo-visitas";
 import { brl } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
@@ -11,23 +11,9 @@ export const dynamic = "force-dynamic";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const STORE: Record<string, string> = { mercadolivre: "Mercado Livre", shopee: "Shopee", amazon: "Amazon" };
 
-type G = typeof globalThis & { __grupoInvite?: { url: string | null; at: number } };
-
-/** Link de convite do grupo principal (o robô é admin); guardado por 6 h */
-async function inviteUrl(jid: string | null): Promise<string | null> {
-  if (process.env.GROUP_INVITE_URL) return process.env.GROUP_INVITE_URL;
-  const g = globalThis as G;
-  if (g.__grupoInvite && Date.now() - g.__grupoInvite.at < 6 * 3600e3) return g.__grupoInvite.url;
-  let url: string | null = null;
-  try { const code = jid ? await getBridge()?.inviteCode?.(jid) : undefined; url = code ? `https://chat.whatsapp.com/${code}` : null; } catch { url = null; }
-  g.__grupoInvite = { url, at: Date.now() };
-  return url;
-}
-
-export async function GET() {
-  const { data: qg } = await db.from("queue_groups").select("groups(name, external_id), queues!inner(active)").eq("queues.active", true).limit(1);
-  const group = (qg?.[0] as unknown as { groups: { name: string; external_id: string } } | undefined)?.groups;
-  const invite = await inviteUrl(group?.external_id ?? null);
+export async function GET(req: Request) {
+  const { origem, visitor, setCookie } = visitOf(req);
+  const invite = await groupInvite();
 
   const { data: sent } = await db.from("offers")
     .select("id, price, list_price, post_text, products!inner(title, image_url, marketplace)")
@@ -49,10 +35,31 @@ export async function GET() {
   }).join("");
 
   const name = "PLIM — Grupo de Ofertas";
+  const base = baseUrl(req);
+  const ogTitle = "PLIM - Grupo de Ofertas";
+  const ogDesc = "Grupo de WhatsApp com ofertas e cupons da Amazon, Mercado Livre e Shopee. Preço conferido contra falso desconto. Entrada grátis.";
+  const entrar = `/grupo/entrar${origem === "direto" ? "" : `?origem=${origem}`}`;
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${name}</title>
 <meta name="description" content="Grupo de WhatsApp com as melhores ofertas e cupons da Amazon, Mercado Livre e Shopee, conferidas contra golpe e falso desconto.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PLIM">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="${ogTitle}">
+<meta property="og:description" content="${ogDesc}">
+<meta property="og:url" content="${esc(base)}/grupo">
+<meta property="og:image" content="${esc(base)}/grupo/og.png">
+<meta property="og:image:secure_url" content="${esc(base)}/grupo/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PLIM - Grupo de Ofertas no WhatsApp">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${ogTitle}">
+<meta name="twitter:description" content="${ogDesc}">
+<meta name="twitter:image" content="${esc(base)}/grupo/og.png">
+<link rel="canonical" href="${esc(base)}/grupo">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#fafaf9;color:#1c1917;line-height:1.5}
 .w{max-width:960px;margin:0 auto;padding:32px 20px}
@@ -69,7 +76,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid #e7e5e4;font-size:1
 </style></head><body><div class="w">
 <h1>${name}</h1>
 <p class="lead">Um grupo de WhatsApp com as melhores ofertas e cupons da <b>Amazon</b>, do <b>Mercado Livre</b> e da <b>Shopee</b>. Todo produto passa por uma checagem de histórico de preço e de vendedor antes de ser postado, para evitar golpe e falso desconto.</p>
-${invite ? `<a class="btn" href="${esc(invite)}" rel="noopener">Entrar no grupo do WhatsApp</a>` : ""}
+${invite ? `<a class="btn" href="${esc(entrar)}" rel="nofollow">Entrar no grupo do WhatsApp</a>` : ""}
 <ul class="pts">
 <li><b>Preço conferido</b><br>Comparamos com o histórico para mostrar só desconto de verdade.</li>
 <li><b>Cupons do dia</b><br>Os cupons que estão funcionando, com o passo a passo para aplicar.</li>
@@ -81,5 +88,8 @@ ${cards ? `<h2>Últimas ofertas enviadas no grupo</h2><div class="grid">${cards}
 <p>Como Associado da Amazon, ganhamos com compras qualificadas.</p>
 </footer>
 </div></body></html>`;
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+  saveGrupoEvento("visita", req, origem, visitor); // grava depois de responder
+  const res = new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, max-age=300" } });
+  if (setCookie) res.headers.append("Set-Cookie", setCookie);
+  return res;
 }

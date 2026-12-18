@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authEnabled, readSession, SESSION_COOKIE } from "./lib/session";
 
-// Login do painel (tela /login + cookie de sessão assinado). Links curtos /r/* e /api/health ficam públicos.
-const PUBLIC = (p: string) => p === "/login" || p === "/grupo" || p.startsWith("/r/") || p === "/api/health";
+// Login do painel (tela /login + cookie de sessão assinado). Links curtos /r/*, a página /grupo
+// (com o botão /grupo/entrar e a imagem da prévia /grupo/og.png) e /api/health ficam públicos.
+const PUBLIC_GRUPO = new Set(["/grupo", "/grupo/entrar", "/grupo/og.png"]);
+const PUBLIC = (p: string) => p === "/login" || PUBLIC_GRUPO.has(p) || p.startsWith("/r/") || p === "/api/health";
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
