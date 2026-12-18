@@ -1,6 +1,7 @@
 import { db, fetchAll } from "@/lib/db";
 import { Icon } from "@/lib/icons";
 import { groupBy, offerGroups, offerStats } from "@/lib/perf";
+import { porOrigem, type GrupoEvento } from "@/lib/origem";
 import { formatPhone } from "@/lib/track";
 import { BOOST, currentPoll } from "@/lib/poll";
 import { Bars, brDate, Head, Kpi, STORE, TZ } from "@/lib/ui";
@@ -22,7 +23,9 @@ export default async function Desempenho() {
   const since = new Date(Date.now() - DAYS * 86400_000).toISOString();
   type C = { clicked_at: string; group_id: string | null; visitor: string | null; device: string | null; city: string | null; region: string | null };
   type I = { group_id: string; jid: string; phone: string | null; kind: string; at: string };
-  const [clicks, inter, offers, weights, groups, members, poll] = await Promise.all([
+  const since30 = new Date(Date.now() - 30 * 86400_000).toISOString();
+  const since7 = new Date(Date.now() - 7 * 86400_000).toISOString();
+  const [clicks, inter, offers, weights, groups, members, poll, pagina] = await Promise.all([
     fetchAll<C>(() => db.from("clicks").select("clicked_at, group_id, visitor, device, city, region").eq("bot", false).gte("clicked_at", since).order("id")),
     fetchAll<I>(() => db.from("interactions").select("group_id, jid, phone, kind, at").gte("at", since).order("id")),
     offerStats(DAYS),
@@ -30,7 +33,9 @@ export default async function Desempenho() {
     offerGroups(),
     db.from("members").select("group_id, jid, phone, name"),
     currentPoll().catch(() => null),
+    fetchAll<GrupoEvento>(() => db.from("grupo_visitas").select("at, kind, origem, visitor").eq("bot", false).gte("at", since30).order("id")).catch(() => [] as GrupoEvento[]),
   ]);
+  const origens = [{ t: "Últimos 7 dias", rows: porOrigem(pagina, since7) }, { t: "Últimos 30 dias", rows: porOrigem(pagina, since30) }];
   const gName = new Map(groups.map((g) => [g.id, g.name || "grupo"]));
   const w = new Map((weights.data || []).map((r) => [`${r.dim}|${r.key}`, Number(r.weight)]));
   const posts = offers.size;
@@ -122,6 +127,20 @@ export default async function Desempenho() {
               <tr key={g.id}><td>{g.name}</td><td>{g.members ?? "–"}</td><td><b>{r?.clicks ?? 0}</b></td><td>{r?.people.size ?? 0}</td><td className="ok">{r?.joins ?? 0}</td><td className="bad">{r?.leaves ?? 0}</td></tr>); })}
             {noGroup > 0 && <tr><td className="mut">Links antigos (antes do rastreio por grupo)</td><td /><td>{noGroup}</td><td /><td /><td /></tr>}
           </tbody></table>
+      </div>
+
+      <h2>De onde vêm as pessoas (página do grupo)</h2>
+      <p className="mut" style={{ marginTop: -4 }}>Divulgue a página com o nome do lugar no fim, por exemplo <code>/grupo?origem=insta</code>, <code>?origem=status</code> ou <code>?origem=indicacao</code>.
+        Sem nada no fim aparece como &quot;direto&quot;. Conta pessoas diferentes; prévia de link e robôs ficam de fora.</p>
+      <div className="grid">
+        {origens.map(({ t, rows }) => (
+          <div key={t} className="card"><h3>{t}</h3>
+            {rows.length ? (
+              <table><thead><tr><th>Origem</th><th>Abriram</th><th>Tocaram em Entrar</th><th>Taxa</th></tr></thead>
+                <tbody>{rows.map((r) => <tr key={r.origem}><td>{r.origem}</td><td>{r.pessoas}</td><td><b>{r.entrar}</b></td><td>{r.taxa}%</td></tr>)}</tbody></table>
+            ) : <div className="empty">Ninguém abriu a página do grupo nesse período.</div>}
+          </div>
+        ))}
       </div>
 
       <div className="cols" style={{ marginTop: 12 }}>
