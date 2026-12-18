@@ -4,6 +4,7 @@ import { commission, Head, STORE } from "@/lib/ui";
 import { getSettings } from "@/lib/settings";
 import { rankedQueue } from "@/lib/ranking";
 import FilaGrid, { type FilaItem } from "./grid";
+import ThemeCard from "./theme";
 export const dynamic = "force-dynamic";
 
 const SHOW = 120;
@@ -42,8 +43,8 @@ async function unpin(itemId: string) {
 
 type Q = { id: string; offer_id: string; offers: { price: number; list_price: number | null; trust_score: number | null; commission_rate: number | null; ai_image_url: string | null; products: { title: string; image_url: string | null; marketplace: string; category: string | null } } };
 
-export default async function Fila({ searchParams }: { searchParams: Promise<{ loja?: string }> }) {
-  const { loja } = await searchParams;
+export default async function Fila({ searchParams }: { searchParams: Promise<{ loja?: string; erro?: string }> }) {
+  const { loja, erro } = await searchParams;
   const [ranked, cfg] = await Promise.all([rankedQueue(), getSettings()]);
   const pos = new Map(ranked.map((r, i) => [r.id, i]));
   const pin = new Map(ranked.map((r) => [r.id, r.pin]));
@@ -77,6 +78,8 @@ export default async function Fila({ searchParams }: { searchParams: Promise<{ l
           <a href="/fila"><button className={!loja ? "primary sm" : "sm"}>Todas</button></a>
           {Object.entries(STORE).map(([k, v]) => <a key={k} href={`/fila?loja=${k}`}><button className={loja === k ? "primary sm" : "sm"}>{v}</button></a>)}
       </Head>
+      {erro === "tema" && <div className="card bad" style={{ marginBottom: 14 }}>Tema inválido: escolha uma categoria da lista.</div>}
+      {!loja && <ThemeCard themeCount={ranked.filter((r) => r.theme).length} />}
       {cats.length > 0 && <p className="row">{cats.map(([c, n]) => <span key={c} className="pill">{c.replace(/_/g, " ")} · {n}</span>)}</p>}
       {items.length
         ? <FilaGrid items={items} draggable={!loja} actions={{ remove, toFront, reorder, unpin }} />
