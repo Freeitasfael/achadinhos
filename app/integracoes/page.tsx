@@ -5,6 +5,7 @@ import { keyStatus, setKey, SECRET_NAMES, SETTING_NAMES, applyKeysToEnv, type Se
 import { aiText, IMAGE_MODELS, PROVIDER_NAME, TEXT_MODELS, type ImageProvider, type TextProvider } from "@/lib/ai";
 import { collectShopee } from "@/worker/collectors/shopee";
 import { Head } from "@/lib/ui";
+import { aiImagesToday, AI_DAILY_MAX_DEFAULT, dailyMax } from "@/lib/aiimage";
 export const dynamic = "force-dynamic";
 
 const ALL = [...SECRET_NAMES, ...SETTING_NAMES] as string[];
@@ -63,9 +64,10 @@ const ago = (iso?: string | null) => (iso ? Date.now() - new Date(iso).getTime()
 export default async function Integracoes({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   const { msg } = await searchParams;
   const st = await keyStatus();
-  const [{ data: ml }, { data: sh }] = await Promise.all([
+  const [{ data: ml }, { data: sh }, aiToday] = await Promise.all([
     db.from("products").select("created_at").eq("marketplace", "mercadolivre").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("products").select("created_at").eq("marketplace", "shopee").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    aiImagesToday().catch(() => null),
   ]);
   const has = (n: string) => st[n]?.source !== "nenhum";
   const val = (n: string) => st[n]?.value ?? "";
@@ -151,6 +153,14 @@ export default async function Integracoes({ searchParams }: { searchParams: Prom
           <div className="row" style={{ gap: 12 }}><Logo store={imageP} /><h3 style={{ margin: 0 }}>Imagens</h3></div>
           <input type="hidden" name="has_AI_IMAGES" value="1" />
           <label style={{ flexDirection: "row", alignItems: "center", color: "var(--text)" }}><input type="checkbox" name="AI_IMAGES" defaultChecked={val("AI_IMAGES") === "on"} /> usar IA nas fotos dos posts</label>
+          <span className="mut" style={{ fontSize: 13 }}>Para economizar, a foto é feita só na hora de enviar e só nos posts que rendem mais: horário de pico, tema do dia, oferta forte e achado do dia. Os outros vão com a foto da loja.</span>
+          <label>Máximo de fotos com IA por dia
+            <div className="row" style={{ alignItems: "center" }}>
+              <input name="AI_IMAGES_DAILY_MAX" type="number" min={0} step={1} inputMode="numeric" defaultValue={val("AI_IMAGES_DAILY_MAX")} placeholder={String(AI_DAILY_MAX_DEFAULT)} style={{ width: 110 }} />
+              <span className="mut">{aiToday === null ? "não deu para contar as de hoje" : `feitas hoje: ${aiToday} de ${dailyMax(val("AI_IMAGES_DAILY_MAX") || undefined)}`}</span>
+            </div>
+          </label>
+          <span className="mut" style={{ fontSize: 13 }}>Em branco = {AI_DAILY_MAX_DEFAULT}. Chegou no máximo, o resto do dia vai com a foto da loja. 0 = nenhuma.</span>
           <div className="bfilters">
             <label>Quem faz<select name="IMAGE_PROVIDER" defaultValue={imageP}><option value="openai">ChatGPT (OpenAI)</option><option value="gemini">Gemini (Google)</option></select></label>
             <label>Modelo<input name="IMAGE_MODEL" list="image-models" defaultValue={val("IMAGE_MODEL")} placeholder={IMAGE_MODELS[imageP][0]} /></label>
