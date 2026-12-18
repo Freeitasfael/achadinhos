@@ -2,16 +2,14 @@ import { db, type RawOffer } from "../lib/db";
 import { ingest, type Ingested } from "../lib/pipeline";
 import { keywordsForRound, nicheFor, type Settings } from "../lib/settings";
 import { mixedKeywords } from "../lib/season";
-import { dayTheme } from "../lib/day-theme";
+import { dayTheme, themeSearchTerms } from "../lib/day-theme";
 
 /**
  * Palavras da coleta pela mistura combinada (dia a dia + estação + nichos), em rodízio.
- * Com tema do dia, parte delas vira palavras do tema (o número de buscas não muda).
+ * Com tema do dia, parte delas vira palavras do tema (o número de buscas não muda); no automático, nenhuma.
  */
 async function roundKeywords(cfg: Settings, round: number, n: number) {
-  const theme = await dayTheme();
-  const themed = theme.cat ? theme.keywords.map((k) => [theme.cat!, k] as [string, string]) : [];
-  return mixedKeywords(keywordsForRound(cfg.nicheKeywords, 0, Number.MAX_SAFE_INTEGER), round, n, new Date(), themed);
+  return mixedKeywords(keywordsForRound(cfg.nicheKeywords, 0, Number.MAX_SAFE_INTEGER), round, n, new Date(), themeSearchTerms(await dayTheme()));
 }
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
 import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled, mlProductCoupons } from "./collectors/mercadolivre";
