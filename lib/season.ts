@@ -73,7 +73,22 @@ export const PREMIUM_KEYWORDS = [
   "skin care coreano", "perfume", "shampoo kerastase", "shampoo wella", "shampoo senscience",
 ];
 
-export function mixedKeywords(niche: [string, string][], round: number, n: number, date = new Date()): [string, string][] {
+/**
+ * Tema do dia (lib/day-theme.ts): parte das buscas que JÁ acontecem passa a usar as palavras do tema.
+ * Não aumenta o número de buscas: com 8 buscas, 3 viram do tema; com 2 (Mercado Livre), 1 a cada 2 coletas.
+ */
+export const THEME_SEARCH_SHARE = 3 / 8;
+
+export function mixedKeywords(niche: [string, string][], round: number, n: number, date = new Date(), theme: [string, string][] = []): [string, string][] {
+  const nt = !theme.length || n <= 0 ? 0 : n >= 4 ? Math.round(n * THEME_SEARCH_SHARE) : round % 2 === 0 ? 1 : 0;
+  const themed = rotate(theme, n >= 4 ? round : Math.floor(round / 2), nt);
+  const seen = new Set<string>();
+  // o resto segue a mistura de sempre, com menos buscas; o corte final garante que nunca passa de n
+  return [...themed, ...baseMix(niche, round, n - nt, date)].filter(([, k]) => !seen.has(k) && seen.add(k)).slice(0, n);
+}
+
+function baseMix(niche: [string, string][], round: number, n: number, date: Date): [string, string][] {
+  if (n <= 0) return [];
   const season = seasonalKeywords(date);
   const daily = DAILY_KEYWORDS.map((k) => ["dia_a_dia", k] as [string, string]);
   let nd = Math.round(n * 0.35), ns = Math.round(n * 0.25);

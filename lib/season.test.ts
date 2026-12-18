@@ -53,3 +53,28 @@ describe("título sem data fora de época", () => {
     expect(cleanSeasonalTitle("Fone Bluetooth JBL Tune 520", dez)).toBe("Fone Bluetooth JBL Tune 520");
   });
 });
+
+describe("tema do dia na coleta", () => {
+  const tema: [string, string][] = ["tenis", "sandalia", "chinelo", "bota", "sapatenis"].map((k) => ["calcados", k]);
+  it("8 buscas: 3 do tema e o total continua 8", () => {
+    for (let r = 0; r < 10; r++) {
+      const k = mixedKeywords(niche, r, 8, at("2026-12-10"), tema);
+      expect(k.length).toBeLessThanOrEqual(8);
+      expect(k.filter(([n]) => n === "calcados")).toHaveLength(3);
+    }
+  });
+  it("2 buscas (Mercado Livre): 1 do tema a cada 2 coletas, nunca mais que 2", () => {
+    const a = mixedKeywords(niche, 0, 2, at("2026-12-10"), tema), b = mixedKeywords(niche, 1, 2, at("2026-12-10"), tema);
+    expect(a.length).toBeLessThanOrEqual(2); expect(b.length).toBeLessThanOrEqual(2);
+    expect(a.filter(([n]) => n === "calcados")).toHaveLength(1);
+    expect(b.filter(([n]) => n === "calcados")).toHaveLength(0);
+  });
+  it("roda pelas palavras do tema", () => {
+    const words = new Set(Array.from({ length: 4 }, (_, r) => mixedKeywords(niche, r, 8, at("2026-12-10"), tema)
+      .filter(([n]) => n === "calcados").map(([, k]) => k)).flat());
+    expect(words.size).toBe(5);
+  });
+  it("sem tema, igual a antes", () => {
+    expect(mixedKeywords(niche, 3, 8, at("2026-12-10"), [])).toEqual(mixedKeywords(niche, 3, 8, at("2026-12-10")));
+  });
+});

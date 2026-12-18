@@ -2,10 +2,17 @@ import { db, type RawOffer } from "../lib/db";
 import { ingest, type Ingested } from "../lib/pipeline";
 import { keywordsForRound, nicheFor, type Settings } from "../lib/settings";
 import { mixedKeywords } from "../lib/season";
+import { dayTheme } from "../lib/day-theme";
 
-/** Palavras da coleta pela mistura combinada (dia a dia + estação + nichos), em rodízio */
-const roundKeywords = (cfg: Settings, round: number, n: number) =>
-  mixedKeywords(keywordsForRound(cfg.nicheKeywords, 0, Number.MAX_SAFE_INTEGER), round, n);
+/**
+ * Palavras da coleta pela mistura combinada (dia a dia + estação + nichos), em rodízio.
+ * Com tema do dia, parte delas vira palavras do tema (o número de buscas não muda).
+ */
+async function roundKeywords(cfg: Settings, round: number, n: number) {
+  const theme = await dayTheme();
+  const themed = theme.cat ? theme.keywords.map((k) => [theme.cat!, k] as [string, string]) : [];
+  return mixedKeywords(keywordsForRound(cfg.nicheKeywords, 0, Number.MAX_SAFE_INTEGER), round, n, new Date(), themed);
+}
 import { collectShopee, shopeeEnabled } from "./collectors/shopee";
 import { CaptchaError, collectMercadoLivre, mlAffiliateLinks, mlEnabled, mlProductCoupons } from "./collectors/mercadolivre";
 import { parseProductCoupon } from "../lib/product-coupon";
@@ -27,7 +34,7 @@ export async function collectShopeeAll(cfg: Settings): Promise<Ingested[]> {
   const approved: Ingested[] = [];
   if (!shopeeEnabled()) return approved;
   const round = Math.floor(Date.now() / (30 * 60 * 1000)); // muda a cada meia hora
-  for (const [niche, kw] of roundKeywords(cfg, round, SHOPEE_KEYWORDS_PER_RUN)) {
+  for (const [niche, kw] of await roundKeywords(cfg, round, SHOPEE_KEYWORDS_PER_RUN)) {
     try {
       for (const o of await collectShopee(kw, 15, niche)) {
         const r = await ingest(o, cfg.minScore, cfg.filter); if (r?.status === "approved") approved.push(r);
@@ -79,7 +86,7 @@ export async function collectMl(cfg: Settings): Promise<{ approved: Ingested[]; 
   const approved: Ingested[] = [];
   try {
     const round = Math.floor(Date.now() / (30 * 60e3));
-    const keywords = roundKeywords(cfg, round, ML_KEYWORDS_PER_RUN);
+    const keywords = await roundKeywords(cfg, round, ML_KEYWORDS_PER_RUN);
     const mlOffers = await collectMercadoLivre(8, mlPageForRound(), recentlySeenMl, keywords);
     log(`coleta ML: página ${mlPageForRound()} + buscas: ${keywords.map(([, k]) => k).join(", ")}`);
     const passed: Ingested[] = [];
