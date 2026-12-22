@@ -24,10 +24,10 @@ export async function GET() {
 
 <h2>Quem conecta uma conta do Instagram</h2>
 <ul>
-<li>A conexão é feita no site do próprio Instagram. Nunca recebemos nem guardamos a sua senha.</li>
-<li>Guardamos o nome de usuário, os números de identificação e o tipo da conta, e a autorização de acesso, que fica criptografada.</li>
+<li>A conexão é feita no site da Meta, entrando com o Instagram ou o Facebook. Nunca recebemos nem guardamos a sua senha.</li>
+<li>Guardamos o nome de usuário, os números de identificação da conta e a autorização de acesso, que fica criptografada.</li>
 <li>Usamos esses dados só para mostrar a conta conectada e publicar nela o conteúdo escolhido no sistema.</li>
-<li>Ao desconectar a conta no sistema ou retirar o acesso no Instagram, apagamos esses dados.</li>
+<li>Apagamos esses dados quando você desconecta a conta no sistema, quando a Meta nos avisa que o acesso foi retirado ou quando você pede.</li>
 </ul>
 
 <h2>Com quem os dados passam</h2>
@@ -38,7 +38,7 @@ export async function GET() {
 
 <h2 id="apagar">Como ver ou apagar os seus dados</h2>
 <ul>
-<li><b>Instagram:</b> nas configurações do Instagram, abra a lista de apps e sites conectados e remova o Achadinhos.</li>
+<li><b>Instagram:</b> remova o Achadinhos na lista de apps conectados do seu portfólio empresarial, nas configurações da Meta, ou peça a exclusão como abaixo.</li>
 <li><b>Outros dados:</b> peça ${contact}. Você pode pedir uma cópia, uma correção ou a exclusão, como garante a Lei Geral de Proteção de Dados (LGPD).</li>
 </ul>`);
 }

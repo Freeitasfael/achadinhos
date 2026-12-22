@@ -7,7 +7,7 @@ import { answerRequests } from "../lib/requests";
 import { radarCopyRender, radarCoupons } from "./radar";
 import { applyKeysToEnv } from "../lib/keys";
 import { redact } from "../lib/text";
-import { refreshInstagram } from "../lib/instagram";
+import { checkInstagram } from "../lib/instagram";
 import { dailyCouponPosts, saveAutoCoupons } from "../lib/coupons-auto";
 import { autoWeeklyPlan, makeCampaignImages, runPendingPlans } from "../lib/campaign-plan";
 import { shopeeCampaigns, shopeeEnabled } from "./collectors/shopee";
@@ -410,10 +410,9 @@ every("* * * * *", "pedidos", async () => {
 });
 every("50 * * * *", "fila velha", async () => { const n = await pruneOldQueue(); if (n) log(`fila: ${n} produtos velhos saíram`); });
 every("15 4 * * *", "desempenho", refreshWeights); // rotina diária: recalcula o que mais converte
-// acesso do Instagram vale 60 dias: renova toda semana (confere a cada 6 h; sem conta conectada não chama a Meta)
+// confere uma vez por dia se o acesso do Instagram ainda vale (1 pedido por conta; sem conta conectada não chama a Meta)
 every("40 */6 * * *", "instagram", async () => {
-  const { renewed, lost } = await refreshInstagram();
-  if (renewed) log(`instagram: acesso de ${renewed} conta(s) renovado`);
+  const { lost } = await checkInstagram();
   if (lost) await alert("Instagram: o acesso venceu ou foi recusado. Abra Instagram no painel e conecte de novo.", "error");
 });
 refreshWeights().catch((e) => log("desempenho", e));

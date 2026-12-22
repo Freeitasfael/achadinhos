@@ -13,7 +13,7 @@ import { cleanSecret } from "./text";
 /** segredos: guardados criptografados e nunca mostrados de volta */
 export const SECRET_NAMES = ["SHOPEE_SECRET", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "INSTAGRAM_APP_SECRET"] as const;
 /** não são segredo (etiqueta aparece em todo link): ficam visíveis no painel */
-export const SETTING_NAMES = ["ML_TAG", "SHOPEE_APP_ID", "AMAZON_TAG", "TEXT_PROVIDER", "TEXT_MODEL", "IMAGE_PROVIDER", "IMAGE_MODEL", "COPY_AI", "AI_IMAGES", "AI_IMAGES_DAILY_MAX", "INSTAGRAM_APP_ID", "CONTACT_EMAIL"] as const;
+export const SETTING_NAMES = ["ML_TAG", "SHOPEE_APP_ID", "AMAZON_TAG", "TEXT_PROVIDER", "TEXT_MODEL", "IMAGE_PROVIDER", "IMAGE_MODEL", "COPY_AI", "AI_IMAGES", "AI_IMAGES_DAILY_MAX", "INSTAGRAM_APP_ID", "INSTAGRAM_CONFIG_ID", "CONTACT_EMAIL"] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 export type SettingName = (typeof SETTING_NAMES)[number];
 type Name = SecretName | SettingName;
