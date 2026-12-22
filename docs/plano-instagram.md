@@ -1,6 +1,6 @@
 # Plano: Achadinhos + Instagram
 
-> **Status: PLANO para o Rafael aprovar. Nada foi implementado, nenhum app foi criado na Meta e nada foi publicado.**
+> **Status: aprovado pelo Rafael em 22/12/2026. Etapas 2 e 3 (páginas públicas e "Conectar Instagram") em construção; as outras ainda não começaram.**
 > Documentação da Meta conferida em 18/12/2026 (links no fim de cada parte e na lista de fontes).
 
 ## Resumo em 10 linhas
@@ -113,7 +113,7 @@ Ofertas enviadas no grupo ──► "Sugestões do dia" (as melhores por nota e 
         robô, a cada 1 min: cria contêiner → espera ficar pronto → publica → guarda o link
 ```
 
-### 2.2 Tabelas novas (migração `supabase/migrations/0033_instagram.sql`)
+### 2.2 Tabelas novas (migrações a partir de `supabase/migrations/0034_instagram.sql`)
 
 - **`ig_accounts`** — contas conectadas: `id`, `owner_id` (vazio agora; vira o "cliente" na versão para vender), `ig_user_id`, `username`, `account_type`, `token_enc` (acesso **criptografado** com o mesmo AES-256-GCM de `lib/keys.ts`), `token_expires_at`, `token_refreshed_at`, `status` (`ok` / `reconectar` / `desconectada`), `daily_cap_stories`, `daily_cap_feed`, `connected_at`.
 - **`ig_templates`** — moldes: `id`, `owner_id`, `name`, `format` (`story` 1080×1920 / `feed` 1080×1350), `kind` (`sistema` = desenhado em código, `fundo` = imagem de fundo enviada pelo Rafael/cliente + posições do texto), `config` (cores, fundo, onde vai foto/preço/título), `active`.
@@ -158,7 +158,7 @@ Uma imagem por vez, apagando as antigas do armazenamento depois de 30 dias (o Su
 
 - O story não pode ter adesivo de link pela API → **bio do Instagram com `https://achadinhos-cgxa.onrender.com/grupo?origem=insta`** e o story com a chamada "Link na bio para entrar no grupo" desenhada no molde.
 - Legenda de post do feed também não tem link clicável → mesma chamada "link na bio".
-- Rastreio: o `/grupo` precisa registrar o `?origem=insta` (é a ação de divulgação já aprovada; hoje o código do `/grupo` ainda não lê esse parâmetro).
+- Rastreio: o `/grupo` registra o `?origem=insta` (já funciona: os números aparecem em Desempenho).
 - Opcional: o Rafael põe o adesivo de link à mão no app em 1 story por dia (o mais forte), para comparar.
 
 ---

@@ -4,7 +4,9 @@ import { authEnabled, readSession, SESSION_COOKIE } from "./lib/session";
 // Login do painel (tela /login + cookie de sessão assinado). Links curtos /r/*, a página /grupo
 // (com o botão /grupo/entrar e a imagem da prévia /grupo/og.png) e /api/health ficam públicos.
 const PUBLIC_GRUPO = new Set(["/grupo", "/grupo/entrar", "/grupo/og.png"]);
-const PUBLIC = (p: string) => p === "/login" || PUBLIC_GRUPO.has(p) || p.startsWith("/r/") || p === "/api/health";
+// Páginas legais e avisos assinados da Meta (a volta do login do Instagram NÃO entra: exige o painel aberto)
+const PUBLIC_META = new Set(["/privacidade", "/termos", "/exclusao-dados", "/api/instagram/desautorizar", "/api/instagram/exclusao-dados"]);
+const PUBLIC = (p: string) => p === "/login" || PUBLIC_META.has(p) || PUBLIC_GRUPO.has(p) || p.startsWith("/r/") || p === "/api/health";
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

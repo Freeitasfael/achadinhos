@@ -7,6 +7,7 @@ export const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "cu
 /** Esconde chaves de API em mensagens de erro (nunca mostrar/gravar chave): sk-…, AIza…, "Bearer …" */
 export function redact(s: string): string {
   return s.replace(/Bearer\s+\S+/gi, "Bearer [chave escondida]")
+    .replace(/\b(access_token|client_secret)=[^&\s"']+/gi, "$1=[chave escondida]")
     .replace(/\b(sk-[A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{10,}|sk-ant-[A-Za-z0-9_-]{6,})[^\s"']*/g, "[chave escondida]");
 }
 
