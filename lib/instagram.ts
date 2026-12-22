@@ -116,10 +116,26 @@ export function readSignedRequest(signed: string, secret: string): string | null
   } catch { return null; }
 }
 
+/** Lê o corpo até o limite; passou, para de ler e devolve null (rota pública: ninguém enche a memória do servidor) */
+async function readUpTo(req: Request, max: number): Promise<Buffer | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = req.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if ((size += value.byteLength) > max) { await reader.cancel().catch(() => {}); return null; }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Lê o aviso da Meta que chega nas rotas públicas; null = não veio da Meta */
 export async function userFromMeta(req: Request): Promise<string | null> {
-  if (Number(req.headers.get("content-length")) > 10_000) return null;
-  const signed = await req.formData().then((f) => f.get("signed_request"), () => null);
+  const body = await readUpTo(req, 10_000).catch(() => null);
+  if (!body?.length) return null;
+  const form = new Response(new Uint8Array(body), { headers: { "content-type": req.headers.get("content-type") ?? "" } });
+  const signed = await form.formData().then((f) => f.get("signed_request"), () => null);
   const secret = await getKey("INSTAGRAM_APP_SECRET");
   return typeof signed === "string" && secret ? readSignedRequest(signed, secret) : null;
 }

@@ -15,7 +15,7 @@ vi.mock("./db", () => ({
   } },
 }));
 
-import { authorizeUrl, canPublish, connectAccount, parseIgJson, readSignedRequest, refreshInstagram } from "./instagram";
+import { authorizeUrl, canPublish, connectAccount, parseIgJson, readSignedRequest, refreshInstagram, userFromMeta } from "./instagram";
 import { decrypt, encrypt } from "./keys";
 import { redact } from "./text";
 
@@ -102,6 +102,19 @@ describe("avisos assinados da Meta", () => {
     expect(readSignedRequest(`${sign(ok).split(".")[0]}.${Buffer.from('{"algorithm":"HMAC-SHA256","user_id":"1"}').toString("base64url")}`, SECRET)).toBeNull();
     for (const bad of ["", ".", "abc", "a.b"]) expect(readSignedRequest(bad, SECRET)).toBeNull();
     expect(readSignedRequest(sign(ok, ""), "")).toBeNull();
+  });
+  it("lê os dois formatos de formulário", async () => {
+    const multi = new FormData(); multi.append("signed_request", sign(ok));
+    for (const body of [new URLSearchParams({ signed_request: sign(ok) }), multi])
+      expect(await userFromMeta(new Request("https://site.test", { method: "POST", body }))).toBe("77");
+    expect(await userFromMeta(new Request("https://site.test", { method: "POST" }))).toBeNull();
+  });
+  it("pedido gigante sem tamanho declarado: para de ler logo", async () => {
+    let sent = 0;
+    const body = new ReadableStream({ pull(c) { sent++; if (sent > 1000) c.close(); else c.enqueue(new Uint8Array(4096)); } });
+    const req = new Request("https://site.test", { method: "POST", body, duplex: "half", headers: { "content-type": "application/x-www-form-urlencoded" } } as RequestInit);
+    expect(await userFromMeta(req)).toBeNull();
+    expect(sent).toBeLessThan(10);
   });
 });
 
