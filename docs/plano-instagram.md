@@ -1,6 +1,7 @@
 # Plano: Achadinhos + Instagram
 
-> **Status: aprovado pelo Rafael em 22/12/2026. Etapas 2 e 3 (páginas públicas e "Conectar Instagram") em construção; as outras ainda não começaram.**
+> **Status: aprovado pelo Rafael em 22/12/2026. App "Achadinhos" criado na Meta. Etapas 2 e 3 (páginas públicas e "Conectar Instagram") prontas, faltando conectar a conta de verdade; as outras ainda não começaram.**
+> **Mudança em 22/12/2026:** a Meta não oferece mais o "login do Instagram" para apps novos. Usamos o **login unificado**, que também não precisa de Página do Facebook.
 > Documentação da Meta conferida em 18/12/2026 (links no fim de cada parte e na lista de fontes).
 
 ## Resumo em 10 linhas
@@ -8,7 +9,7 @@
 1. Dá para fazer do jeito oficial: o cliente clica em **"Conectar Instagram"** no painel, faz login no próprio Instagram e autoriza. Não precisa de senha guardada nem de robô no navegador.
 2. Pela API oficial dá para publicar **post de foto, carrossel (até 20), vídeo/reels e story**.
 3. **O adesivo de link no story NÃO pode ser colocado pela API** (nem link, nem enquete, nem local). O caminho é: link da página do grupo na **bio** (`/grupo?origem=insta`) e o story dizendo "link na bio" (ou o Rafael põe o adesivo à mão no app, se quiser).
-4. A conta precisa ser **profissional** (empresa ou criador). Com o "login do Instagram" **não precisa de Página do Facebook**.
+4. A conta precisa ser **profissional** (empresa ou criador). Com o login unificado **não precisa de Página do Facebook**.
 5. Limite: até **100 posts por dia** por conta pela API (algumas páginas da Meta ainda dizem 50). Vamos usar um teto nosso bem menor (ex.: 5 stories + 1 post por dia).
 6. A API **não agenda**: quem agenda é o nosso robô (ele publica na hora marcada).
 7. **Só para a conta do Rafael**: funciona logo, sem análise da Meta ("acesso padrão").
@@ -26,11 +27,11 @@ A Meta tem 3 jeitos de ligar um app ao Instagram:
 
 | Jeito | Precisa de Página do Facebook? | Endereço da API | Para nós |
 |---|---|---|---|
-| **Login do Instagram** ("Instagram API with Instagram Login") | **Não** | `graph.instagram.com` | **Recomendado**: o cliente só entra com o Instagram dele |
+| **Login unificado** ("Unified Login", o mais novo) | **Não** | `graph.facebook.com` | **É o que usamos**: o cliente entra com o Instagram ou o Facebook e escolhe a conta e o portfólio empresarial dele |
 | Login do Facebook | Sim (conta ligada a uma Página) | `graph.facebook.com` | Plano B, se algo não funcionar no primeiro |
-| Login unificado ("Unified Login", o mais novo) | Não | `graph.facebook.com` | Acompanhar; a Meta indica para integrações novas, mas o primeiro é o mais documentado para publicar |
+| Login do Instagram ("Instagram API with Instagram Login") | Não | `graph.instagram.com` | Não disponível para apps novos (aviso no painel da Meta, 22/12/2026) |
 
-Fontes: [visão geral da plataforma](https://developers.facebook.com/documentation/instagram-platform/overview) · [API com login do Instagram](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login)
+Fontes: [visão geral da plataforma](https://developers.facebook.com/documentation/instagram-platform/overview) · [API com login unificado](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login)
 
 ### 1.2 O que dá para publicar
 
@@ -46,14 +47,14 @@ Fontes: [visão geral da plataforma](https://developers.facebook.com/documentati
 
 Como a publicação funciona: (1) a imagem tem que estar num **endereço público** (a Meta baixa a imagem de lá; usaremos o armazenamento `posts` do Supabase, que já é público); (2) criamos um "contêiner" com a imagem e a legenda; (3) conferimos se ele ficou pronto (`status_code`, uma vez por minuto, até 5 min); (4) mandamos publicar. Contêiner não publicado em **24 h vence**.
 
-⚠️ **Contradição na documentação:** o topo do guia de publicação ainda tem uma frase dizendo que "reels e stories não são suportados", mas o mesmo guia tem a seção "Story posts" ensinando a publicar story, e a Meta anunciou stories pela API em 2023. **O primeiro teste técnico (etapa 4) é publicar 1 story de verdade na conta do Rafael.** Se não funcionar com o login do Instagram, o plano B é o login do Facebook (aí a conta precisa estar ligada a uma Página).
+⚠️ **Contradição na documentação:** o topo do guia de publicação ainda tem uma frase dizendo que "reels e stories não são suportados", mas o mesmo guia tem a seção "Story posts" ensinando a publicar story, e a Meta anunciou stories pela API em 2023. **O primeiro teste técnico (etapa 4) é publicar 1 story de verdade na conta do Rafael.** Se não funcionar com o login unificado, o plano B é o login do Facebook (aí a conta precisa estar ligada a uma Página).
 
 Fontes: [guia de publicação](https://developers.facebook.com/documentation/instagram-platform/content-publishing) · [referência IG User Media (adesivos não suportados)](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) · [anúncio de stories pela API (2023)](https://developers.facebook.com/blog/post/2023/05/16/introducing-stories-publishing-to-the-content-publishing-api-on-instagram/) · [novidades / changelog](https://developers.facebook.com/documentation/instagram-platform/changelog/)
 
 ### 1.3 Tipo de conta e permissões
 
 - Conta **profissional**: empresa ou criador de conteúdo (conta pessoal não funciona).
-- Permissões (escopos) pedidas no login: `instagram_business_basic` (ler o perfil) e `instagram_business_content_publish` (publicar). A página de App Review escreve "…_publishing" em um lugar: **conferir o nome exato no painel da Meta antes de programar**.
+- Permissões: `instagram_basic` (ler o perfil) e `instagram_content_publish` (publicar). Ficam na configuração de login do app, na Meta; anúncios, mensagens e comentários foram retirados.
 
 ### 1.4 Limites
 
@@ -64,12 +65,12 @@ Fontes: [limite de publicação](https://developers.facebook.com/documentation/i
 
 ### 1.5 Login (OAuth) e validade do acesso
 
-1. Botão "Conectar Instagram" leva a `https://www.instagram.com/oauth/authorize?client_id=…&redirect_uri=…&response_type=code&scope=…&state=…`.
-2. O Instagram devolve um **código** (vale 1 h, uso único) para o nosso endereço de retorno.
-3. O servidor troca o código por um **acesso curto** (1 h) e depois por um **acesso longo** (**60 dias**). Isso é feito **só no servidor**, porque usa a chave secreta do app.
-4. **Renovação:** o acesso longo pode ser renovado (mais 60 dias) se tiver **mais de 24 h** e **ainda não venceu**. Se passar 60 dias sem renovar, morre e o cliente tem que conectar de novo. O robô vai renovar sozinho toda semana.
+1. Botão "Conectar Instagram" leva a `https://www.facebook.com/dialog/oauth?client_id=…&config_id=…&redirect_uri=…&response_type=code&state=…`.
+2. A Meta devolve um **código** para o nosso endereço de retorno.
+3. O servidor troca o código pelo **acesso** (`graph.facebook.com/oauth/access_token`), **só no servidor**, porque usa a chave secreta do app. Depois lista as contas liberadas em `me/assigned_instagram_accounts`.
+4. **Validade:** o acesso não tem prazo (configuração "Nunca"). Ele cai se o cliente remover o app ou mudar a conta de portfólio; o robô confere uma vez por dia e avisa.
 
-Fonte: [Business Login for Instagram](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login)
+Fonte: [login unificado: autenticação](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication)
 
 ### 1.6 Só o Rafael × vender para outros
 
@@ -174,7 +175,7 @@ Esforço em horas de trabalho do Claude (fora a espera da Meta). Custo em dinhei
 | 0 | (Opcional, já) Posts com o **Goldinho** a partir das ofertas do dia, aprovados por você | Rafael + Claude | 0 código | Ver o post no Instagram | IA do Goldinho |
 | 1 | Deixar a conta do Instagram do grupo **profissional**; **criar o app novo** na Meta (tipo Empresa, caso de uso "Instagram"), colocar a sua conta como dona/testadora; colar App ID e chave secreta em **Integrações** | **Rafael** (o Claude passa o passo a passo, não digita nada) | 30–60 min do Rafael | App aparece no painel da Meta | 0 |
 | 2 | Páginas públicas `/privacidade` e `/termos` + rotas de desautorizar e exclusão de dados | Claude | 2–3 h | Abrir as páginas sem login; teste automático da rota de exclusão | 0 |
-| 3 | **Conectar Instagram** (login, troca de acesso, acesso criptografado, renovação semanal automática, aviso de reconectar) | Claude | 4–6 h | Você clica em Conectar e aparece o seu @ | 0 |
+| 3 | **Conectar Instagram** (login, troca de acesso, acesso criptografado, conferência diária, aviso de reconectar) | Claude | 4–6 h | Você clica em Conectar e aparece o seu @ | 0 |
 | 4 | **Teste técnico**: publicar 1 story e 1 post de teste (imagem simples) pelo botão "Publicar agora" | Claude + Rafael aprova | 2–3 h | Story aparece no perfil; se story falhar, decidir plano B | 0 |
 | 5 | **Moldes v1**: 2 de story + 1 de post desenhados em código; depois os seus moldes como fundo | Claude (+ moldes do Rafael) | 6–8 h | Prévia na tela com oferta real | 0 |
 | 6 | **Agenda + robô de publicação** (aprovar, agendar, publicar, erro, teto diário próprio) | Claude | 6–8 h | Agendar 1 story para daqui a 5 min | 0 |
@@ -197,9 +198,9 @@ Esforço em horas de trabalho do Claude (fora a espera da Meta). Custo em dinhei
 ### Riscos
 
 - **Bloqueio da conta do Instagram**: a API oficial é permitida, mas muitos posts parecidos de oferta com "link na bio" podem parecer spam. Teto baixo (ex.: 5 stories + 1 post por dia), textos variados, aprovação manual no começo, e avisar que são links de afiliado.
-- **Story pela API não funcionar com o login do Instagram** (contradição na documentação): testado na etapa 4; plano B é o login do Facebook com Página.
+- **Story pela API não funcionar com o login unificado** (contradição na documentação): testado na etapa 4; plano B é o login do Facebook com Página.
 - **App Review negado**: comum na primeira vez. O vídeo precisa mostrar o login e o uso claramente. Nada disso afeta o uso pelo próprio Rafael.
-- **Acesso que vence**: se o robô ficar 60 dias sem renovar, o cliente reconecta. Renovação semanal + aviso no painel.
+- **Acesso cancelado**: se o cliente remover o app ou mudar a conta de portfólio, precisa reconectar. O robô confere todo dia e avisa no painel.
 - **Render 512 MB**: nada de Chromium para as imagens; uma imagem por vez; vídeo/reels só depois de medir a memória. Se apertar, gerar as imagens no PC (como já é feito com o Mercado Livre) ou no navegador do painel.
 - **Armazenamento do Supabase (1 GB grátis)**: apagar imagens publicadas há mais de 30 dias.
 - **Chaves**: App Secret e acessos sempre criptografados no banco, nunca no git, nunca no log (usar `redact`).
@@ -235,8 +236,8 @@ Esforço em horas de trabalho do Claude (fora a espera da Meta). Custo em dinhei
 ## Fontes oficiais (Meta for Developers)
 
 - Visão geral da plataforma do Instagram: https://developers.facebook.com/documentation/instagram-platform/overview
-- API com login do Instagram: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login
-- Login (OAuth), acesso de 60 dias e renovação: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login
+- API com login unificado: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login
+- Login (OAuth) e tipo de acesso: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication
 - Guia de publicação (foto, carrossel, reels, stories, limite): https://developers.facebook.com/documentation/instagram-platform/content-publishing
 - Referência IG User Media (adesivos não suportados): https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media
 - Limite de publicação: https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit
