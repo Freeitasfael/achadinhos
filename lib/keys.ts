@@ -42,7 +42,9 @@ let cache: { at: number; map: Map<string, string> } | null = null;
 async function load(): Promise<Map<string, string>> {
   if (cache && Date.now() - cache.at < 60_000) return cache.map;
   const map = new Map<string, string>();
-  const { data } = await db.from("integration_keys").select("name, value");
+  const { data, error } = await db.from("integration_keys").select("name, value");
+  // banco falhou: mantém o que já valia. Sem isto, tudo voltava ao .env (ex.: religava as fotos com IA pagas)
+  if (error) throw new Error(`chaves do painel: ${error.message}`);
   for (const r of data || []) {
     try { map.set(r.name, isSecret(r.name) ? decrypt(r.value) : r.value); } catch { /* chave da criptografia mudou: ignora */ }
   }

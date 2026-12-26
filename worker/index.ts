@@ -18,7 +18,7 @@ import { alert, collectMl, collectShopeeAll, log, mlCollectHere } from "./collec
 import { processSearches } from "./search";
 import { pickNext, SIMILAR_GAP, themedWindow, type MixItem } from "../lib/mix";
 import { dayTheme, inTheme } from "../lib/day-theme";
-import { aiImagesEnabled, aiImagesToday, aiPhotoReason, dailyMax, makePostImage, type PhotoCtx } from "../lib/aiimage";
+import { aiImagesEnabled, aiImagesToday, aiPhotoReason, dailyMax, makePostImage, postPhoto, type PhotoCtx } from "../lib/aiimage";
 import { isPeak } from "../lib/peak";
 import { linkForGroup } from "../lib/track";
 import { copyAiEnabled, isOldHeadline, refreshHeadline } from "../lib/copy";
@@ -197,7 +197,7 @@ async function dispatch() {
     const photoMs = Date.now() - photoStart;
     if (photoMs > 5000) await db.from("queues").update({ next_send_at: new Date(Date.parse(nextAt) + photoMs).toISOString() })
       .eq("id", q.id).eq("next_send_at", nextAt);
-    const photo = aiPhoto || offer.ai_image_url || product.image_url; // foto da IA se ficou pronta; senão a da loja
+    const photo = aiPhoto || postPhoto(offer.ai_image_url, product.image_url) || undefined; // foto da IA só com o botão ligado; senão a da loja
     const header = isAchado ? achadoHeader(await lowestSeen(product.id, Number(offer.price))) : "";
     if (isAchado) log(`achado do dia: ${product.title.slice(0, 60)}`);
     let ok = 0, failed = 0;

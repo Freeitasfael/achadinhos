@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { activeThemes } from "@/lib/season";
 import { Bars, brDate, Head, Kpi, Prod, TZ } from "@/lib/ui";
 import { Icon } from "@/lib/icons";
+import { postPhoto } from "@/lib/aiimage";
 export const dynamic = "force-dynamic";
 
 async function togglePause() {
@@ -93,7 +94,7 @@ export default async function Home() {
       {next.data?.length ? (
         <div className="prods">
           {(next.data as unknown as Q[]).map((q) => (
-            <Prod key={q.id} p={{ id: q.id, title: q.offers.products.title, image: q.offers.ai_image_url || q.offers.products.image_url, price: q.offers.price, list: q.offers.list_price, store: q.offers.products.marketplace, score: q.offers.trust_score }} />
+            <Prod key={q.id} p={{ id: q.id, title: q.offers.products.title, image: postPhoto(q.offers.ai_image_url, q.offers.products.image_url), price: q.offers.price, list: q.offers.list_price, store: q.offers.products.marketplace, score: q.offers.trust_score }} />
           ))}
         </div>
       ) : <div className="empty">A fila está vazia.</div>}

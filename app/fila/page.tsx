@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { commission, Head, STORE } from "@/lib/ui";
 import { getSettings } from "@/lib/settings";
 import { rankedQueue } from "@/lib/ranking";
+import { postPhoto } from "@/lib/aiimage";
 import FilaGrid, { type FilaItem } from "./grid";
 import ThemeCard from "./theme";
 export const dynamic = "force-dynamic";
@@ -61,7 +62,7 @@ export default async function Fila({ searchParams }: { searchParams: Promise<{ l
   const items: FilaItem[] = rows.slice(0, SHOW).map((i) => ({
     id: i.id, offerId: i.offer_id, pos: (pos.get(i.id) ?? 0) + 1, pinned: pin.get(i.id) != null,
     card: {
-      id: i.id, title: i.offers.products.title, image: i.offers.ai_image_url || i.offers.products.image_url, price: i.offers.price,
+      id: i.id, title: i.offers.products.title, image: postPhoto(i.offers.ai_image_url, i.offers.products.image_url), price: i.offers.price,
       list: i.offers.list_price, store: i.offers.products.marketplace, score: i.offers.trust_score,
       commission: commission(i.offers.price, i.offers.commission_rate, cfg.defaultCommissionPct),
     },

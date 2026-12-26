@@ -78,6 +78,8 @@ async function aiTextRaw(prompt: string, maxTokens: number): Promise<string> {
   return (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("").trim();
 }
 
+export const AI_IMAGES_OFF = "a criação de fotos com IA está desligada (Configurações → Integrações → Imagens)";
+
 /**
  * Gera uma imagem quadrada (JPEG/PNG) a partir do texto. Com `source`, edita a foto (mantém o produto).
  * Devolve os bytes e o tipo.
@@ -86,6 +88,8 @@ export async function aiImage(prompt: string, source?: { bytes: ArrayBuffer; typ
   try { return await aiImageRaw(prompt, source); } catch (e) { throw new Error(redact((e as Error).message)); }
 }
 async function aiImageRaw(prompt: string, source?: { bytes: ArrayBuffer; type: string }): Promise<{ bytes: Buffer; type: string }> {
+  // trava única: toda imagem paga (posts, campanhas e cupons) passa por aqui e só sai com o botão ligado no painel
+  if ((await getKey("AI_IMAGES")) !== "on") throw new Error(AI_IMAGES_OFF);
   const { provider, model, key } = await imageConfig();
   if (!key) throw new Error(`falta a chave de imagem da ${provider === "openai" ? "OpenAI" : "Gemini"} (Configurações → Integrações)`);
   if (provider === "openai") {

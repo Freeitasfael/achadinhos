@@ -4,6 +4,7 @@
  * Tudo nasce como RASCUNHO: só sai para o grupo depois de aprovado na tela Campanhas.
  */
 import { db } from "./db";
+import { aiImagesOn, postPhoto } from "./aiimage";
 import { aiImage, aiText, extractJson } from "./ai";
 import { bigDates } from "./dates";
 import { activeThemes } from "./season";
@@ -104,8 +105,8 @@ export async function runPlan(planId: string) {
         title: (it.title || "Campanha").slice(0, 80), body, send_at: s.iso, status: "draft", plan_id: plan.id,
         image_prompt: it.image_prompt?.slice(0, 600) ?? null, image_text: it.image_text?.slice(0, 40) ?? null,
         // com produto: usa a foto dele (já pronta) em vez de gerar outra
-        image_url: prod ? (prod.ai_image_url || prod.products.image_url) : null,
-        image_status: prod ? "ok" : plan.with_images && it.image_prompt ? "pending" : null,
+        image_url: prod ? postPhoto(prod.ai_image_url, prod.products.image_url) : null,
+        image_status: prod ? "ok" : plan.with_images && aiImagesOn() && it.image_prompt ? "pending" : null,
       });
     }
     if (!rows.length) throw new Error("a IA não devolveu nenhuma mensagem");

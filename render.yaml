@@ -46,8 +46,8 @@ services:
         value: "on"
       - key: OPENAI_API_KEY      # fotos com IA (gpt-image-2, qualidade low)
         sync: false
-      - key: AI_IMAGES
-        value: "on"
+      - key: AI_IMAGES          # padrão desligado (custa por foto); liga no painel: Configurações → Integrações
+        value: "off"
       - key: IPGEO_KEY           # cidade de quem clica (ipgeolocation.io, grátis 1.000/dia)
         sync: false
       - key: PUBLIC_BASE_URL

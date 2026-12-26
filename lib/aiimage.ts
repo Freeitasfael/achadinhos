@@ -8,8 +8,17 @@ import { spDay } from "./achado";
  * Mantém o produto igual à foto da loja e troca só o fundo/cenário por categoria.
  * Liga com AI_IMAGES=on + OPENAI_API_KEY. Qualquer falha → o envio usa a foto original.
  */
+/** Botão do painel (Configurações → Integrações → Imagens). Desligado é o padrão: só a foto da loja, sem gasto. */
+export const aiImagesOn = () => process.env.AI_IMAGES === "on";
 /** Foto com IA ligada: AI_IMAGES=on e a chave do provedor de imagem escolhido (OpenAI ou Gemini) */
-export const aiImagesEnabled = () => process.env.AI_IMAGES === "on" && imageReady();
+export const aiImagesEnabled = () => aiImagesOn() && imageReady();
+
+/** A foto guardada foi feita pela IA? (raiz da pasta "posts"; a do radar fica em posts/radar e não custa nada) */
+export const isAiPhoto = (url?: string | null) => !!url && /\/posts\/[^/?]+\.jpg(\?|$)/.test(url);
+/** Foto do post: com a IA desligada, uma foto de IA já pronta também dá lugar à da loja */
+export function postPhoto(saved: string | null | undefined, store: string | null, on = aiImagesOn()): string | null {
+  return (saved && (on || !isAiPhoto(saved)) ? saved : store) || saved || null;
+}
 
 /*
  * Economia (pedido em 18/12/2026, a conta da OpenAI estava alta): antes o robô preparava fotos para os ~30

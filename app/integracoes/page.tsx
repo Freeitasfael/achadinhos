@@ -20,9 +20,16 @@ async function save(form: FormData) {
     await setKey(k as SecretName | SettingName, v);
   }
   // caixas de ligar/desligar: desmarcada não vem no formulário
-  for (const t of ["COPY_AI", "AI_IMAGES"] as const) if (form.has(`has_${t}`)) await setKey(t, form.get(t) === "on" ? "on" : "off");
+  if (form.has("has_COPY_AI")) await setKey("COPY_AI", form.get("COPY_AI") === "on" ? "on" : "off");
   revalidatePath("/integracoes");
   back("Salvo. O robô passa a usar em até 1 minuto.");
+}
+/** Botão das fotos com IA: vale na hora, sem precisar do "Salvar tudo" */
+async function setAiPhotos(on: boolean) {
+  "use server";
+  await setKey("AI_IMAGES", on ? "on" : "off");
+  revalidatePath("/", "layout");
+  back(on ? "Fotos com IA ligadas. Cada foto criada é cobrada na sua conta da IA." : "Fotos com IA desligadas. Os posts vão só com a foto do produto.");
 }
 // botão com formAction não pode ter name/value (o Next troca o name): o nome vai preso na ação
 async function erase(name: string) {
@@ -83,6 +90,7 @@ export default async function Integracoes({ searchParams }: { searchParams: Prom
   );
   const textP = (val("TEXT_PROVIDER") || "anthropic") as TextProvider;
   const imageP = (val("IMAGE_PROVIDER") || "openai") as ImageProvider;
+  const photosOn = val("AI_IMAGES") === "on";
   const mlOk = ago(ml?.created_at) < 6 * 3600_000, shOk = ago(sh?.created_at) < 6 * 3600_000;
 
   return (
@@ -151,9 +159,15 @@ export default async function Integracoes({ searchParams }: { searchParams: Prom
 
         <div className="card" style={{ display: "grid", gap: 12 }}>
           <div className="row" style={{ gap: 12 }}><Logo store={imageP} /><h3 style={{ margin: 0 }}>Imagens</h3></div>
-          <input type="hidden" name="has_AI_IMAGES" value="1" />
-          <label style={{ flexDirection: "row", alignItems: "center", color: "var(--text)" }}><input type="checkbox" name="AI_IMAGES" defaultChecked={val("AI_IMAGES") === "on"} /> usar IA nas fotos dos posts</label>
-          <span className="mut" style={{ fontSize: 13 }}>Para economizar, a foto é feita só na hora de enviar e só nos posts que rendem mais: horário de pico, tema do dia, oferta forte e achado do dia. Os outros vão com a foto da loja.</span>
+          <div className="row" style={{ alignItems: "center", gap: 12 }}>
+            <b>Criar fotos com IA</b>
+            <span className={photosOn ? "pill ok" : "pill"}>{photosOn ? "ligado" : "desligado"}</span>
+            <button className="sm" formNoValidate formAction={setAiPhotos.bind(null, !photosOn)}>{photosOn ? "Desligar" : "Ligar"}</button>
+          </div>
+          <span className="mut" style={{ fontSize: 13 }}>{photosOn
+            ? "Cada foto criada é cobrada na sua conta da IA. Desligar vale para posts, campanhas e cupons."
+            : "Os posts vão com a foto do produto, sem custo. Ligar vale para posts, campanhas e cupons, e cada foto criada é cobrada na sua conta da IA."}</span>
+          <span className="mut" style={{ fontSize: 13 }}>Quando ligado, para economizar, a foto do post é feita só na hora de enviar e só nos posts que rendem mais: horário de pico, tema do dia, oferta forte e achado do dia. Os outros vão com a foto da loja.</span>
           <label>Máximo de fotos com IA por dia
             <div className="row" style={{ alignItems: "center" }}>
               <input name="AI_IMAGES_DAILY_MAX" type="number" min={0} step={1} inputMode="numeric" defaultValue={val("AI_IMAGES_DAILY_MAX")} placeholder={String(AI_DAILY_MAX_DEFAULT)} style={{ width: 110 }} />

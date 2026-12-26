@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { activeThemes } from "@/lib/season";
 import { DEFAULT_PROMPT, parseTimes } from "@/lib/campaign-plan";
+import { aiImagesOn } from "@/lib/aiimage";
+import { AI_IMAGES_OFF } from "@/lib/ai";
 import AutoRefresh from "../whatsapp/refresh";
 export const dynamic = "force-dynamic";
 
@@ -70,6 +72,7 @@ async function uploadImage(form: FormData) {
 /** Gerar outra imagem com a IA (pode mudar a descrição e o texto da imagem) */
 async function regenImage(form: FormData) {
   "use server";
+  if (!aiImagesOn()) fail(`Não gerou: ${AI_IMAGES_OFF}.`);
   await db.from("campaigns").update({
     image_prompt: String(form.get("image_prompt") || "").slice(0, 600) || null,
     image_text: String(form.get("image_text") || "").slice(0, 40) || null,
@@ -127,6 +130,7 @@ export default async function Campanhas({ searchParams }: { searchParams: Promis
     db.from("settings").select("campaign_auto, campaign_prompt, campaign_times").eq("id", 1).single(),
   ]);
   const all = (rows || []) as C[];
+  const photosOn = aiImagesOn();
   const themes = activeThemes().map((t) => t.name).join(", ") || "nenhum tema agora";
   const today = brDay(new Date().toISOString());
   const upcoming = all.filter((c) => brDay(c.send_at) >= today);
@@ -159,7 +163,7 @@ export default async function Campanhas({ searchParams }: { searchParams: Promis
             <select name="days" defaultValue="7">{Array.from({ length: 14 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d} dia{d > 1 ? "s" : ""}</option>)}</select>
           </label>
           <label>Horários por dia (até 3)<input name="times" defaultValue="19:00" placeholder="12:00, 19:00" /></label>
-          <label style={{ flexDirection: "row", alignItems: "center", alignSelf: "end", color: "var(--text)" }}><input type="checkbox" name="images" defaultChecked /> gerar imagem</label>
+          <label style={{ flexDirection: "row", alignItems: "center", alignSelf: "end", color: "var(--text)" }}><input type="checkbox" name="images" defaultChecked={photosOn} disabled={!photosOn} /> gerar imagem{!photosOn && " (IA desligada)"}</label>
         </div>
         <div><button className="primary">Gerar rascunhos</button></div>
         {plans?.map((p) => (
@@ -231,7 +235,7 @@ export default async function Campanhas({ searchParams }: { searchParams: Promis
                       <label>Texto na imagem (até 4 palavras)<input name="image_text" defaultValue={c.image_text ?? ""} maxLength={40} /></label>
                       <label>Como deve ser a imagem<textarea name="image_prompt" rows={2} defaultValue={c.image_prompt ?? ""} /></label>
                       <div style={{ display: "flex", gap: 8 }}>
-                        <button>Gerar outra com IA</button>
+                        <button disabled={!photosOn} title={photosOn ? undefined : AI_IMAGES_OFF}>Gerar outra com IA</button>
                         {c.image_url && <button formAction={removeImage}>Sem imagem</button>}
                       </div>
                     </form>

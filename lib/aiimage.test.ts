@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { AI_DAILY_MAX_DEFAULT, aiPhotoReason, countToday, dailyMax, spDayStart } from "./aiimage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_DAILY_MAX_DEFAULT, aiImagesOn, aiPhotoReason, countToday, dailyMax, postPhoto, spDayStart } from "./aiimage";
 import { rankItems, strongFlags } from "./ranking";
 
 const none = { peak: false, theme: false, strong: false, achado: false };
@@ -67,5 +67,49 @@ describe("teto diário", () => {
       { id: null, created_at: null }, // pasta (radar, cupons, campanhas)
     ];
     expect(countToday(files, now)).toBe(2);
+  });
+});
+
+describe("botão das fotos com IA", () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); vi.doUnmock("./db"); });
+  const base = "https://x.supabase.co/storage/v1/object/public/posts";
+  const store = "https://loja/foto.jpg";
+
+  it("sem configuração fica desligado; só liga com on", () => {
+    vi.stubEnv("AI_IMAGES", ""); expect(aiImagesOn()).toBe(false);
+    vi.stubEnv("AI_IMAGES", "off"); expect(aiImagesOn()).toBe(false);
+    vi.stubEnv("AI_IMAGES", "on"); expect(aiImagesOn()).toBe(true);
+  });
+  it("desligado: a foto de IA já pronta dá lugar à da loja; a do radar continua", () => {
+    expect(postPhoto(`${base}/abc-1.jpg`, store, false)).toBe(store);
+    expect(postPhoto(`${base}/radar/abc.jpg`, store, false)).toBe(`${base}/radar/abc.jpg`);
+    expect(postPhoto(null, store, false)).toBe(store);
+    expect(postPhoto(`${base}/abc-1.jpg`, store, true)).toBe(`${base}/abc-1.jpg`);
+    expect(postPhoto(null, null, false)).toBeNull();
+  });
+
+  const withDb = (result: unknown) => vi.doMock("./db", () => ({ db: { from: () => ({ select: async () => result }) } }));
+  it("desligado no painel: nenhum pedido pago sai, mesmo com chave e .env ligado", async () => {
+    vi.resetModules();
+    withDb({ data: [{ name: "AI_IMAGES", value: "off" }], error: null });
+    vi.stubEnv("AI_IMAGES", "on"); vi.stubEnv("OPENAI_API_KEY", "teste");
+    const net = vi.fn(); vi.stubGlobal("fetch", net);
+    const { aiImage } = await import("./ai");
+    await expect(aiImage("foto")).rejects.toThrow("desligada");
+    expect(net).not.toHaveBeenCalled();
+  });
+  it("banco falhou: não volta ao .env nem religa as fotos", async () => {
+    vi.resetModules();
+    let result: unknown = { data: [{ name: "AI_IMAGES", value: "off" }], error: null };
+    vi.doMock("./db", () => ({ db: { from: () => ({ select: async () => result }) } }));
+    vi.stubEnv("AI_IMAGES", "on");
+    delete (globalThis as Record<string, unknown>).__achadinhosEnvOriginal;
+    const { applyKeysToEnv } = await import("./keys");
+    await applyKeysToEnv();
+    expect(process.env.AI_IMAGES).toBe("off");
+    result = { data: null, error: { message: "fora do ar" } };
+    await expect(applyKeysToEnv()).rejects.toThrow("fora do ar");
+    expect(process.env.AI_IMAGES).toBe("off");
+    delete (globalThis as Record<string, unknown>).__achadinhosEnvOriginal;
   });
 });
